@@ -45,6 +45,10 @@ from voicebridge.usage import CallRecord, UsageLedger
 
 logger = logging.getLogger(__name__)
 
+# Twilio sends "connected" then "start" immediately after the upgrade.
+# Bound the wait so a socket with no token cannot stay open.
+TWILIO_MEDIA_START_TIMEOUT = 5.0
+
 STATIC_DIR = Path(__file__).resolve().parent / "web" / "static"
 INDEX_HTML = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
 _DAILY_LIMIT_MESSAGE = "The household voice line has reached its daily time limit."
@@ -364,7 +368,7 @@ def _register_routes(app: FastAPI) -> None:
         )
         claims = verify_stream_token(settings.twilio_auth_token, token)
         state.tokens.remember(token, float(claims["exp"]) if claims else time.time() + 120)
-        ws_url = media_ws_url(settings.public_base_url, token)
+        ws_url = media_ws_url(settings.public_base_url)
         xml = connect_stream_twiml(ws_url, token, token_alert)
         return Response(xml, media_type="text/xml")
 
@@ -372,30 +376,56 @@ def _register_routes(app: FastAPI) -> None:
     async def twilio_media(websocket: WebSocket):
         state = _state(app)
         settings = state.settings
-        token = websocket.query_params.get("token", "")
-        claims = verify_stream_token(settings.twilio_auth_token, token)
-        if claims is None or not state.tokens.contains(token):
-            await websocket.close(code=1008)
-            return
+        query_token = websocket.query_params.get("token", "")
+        # Twilio removes query strings from <Stream url> and delivers
+        # <Parameter> values on the start event. Accept first so the
+        # handshake returns 101. A close before accept is an HTTP 403,
+        # which Twilio reports as error 31920 and then hangs up.
         await websocket.accept()
+        token = ""
         try:
-            start = await _read_twilio_start(websocket)
-            custom = start.get("customParameters") or {}
-            custom_token = str(custom.get("token") or "")
-            if custom_token and not hmac.compare_digest(custom_token, token):
-                await websocket.close(code=1008)
+            query_claims = _stream_claims(settings, state.tokens, query_token) if query_token else None
+            if query_token and query_claims is None:
+                logger.warning("twilio media stream authentication failed")
+                await _close_media(websocket, 1008)
                 return
+            try:
+                start = await _read_twilio_start(websocket)
+            except (TimeoutError, ConnectionError, WebSocketDisconnect):
+                logger.warning("twilio media stream closed before authentication")
+                await _close_media(websocket, 1008)
+                return
+            custom = start.get("customParameters")
+            if not isinstance(custom, dict):
+                custom = {}
+            raw_custom = custom.get("token")
+            custom_token = "" if raw_custom is None else str(raw_custom)
+            if query_token and custom_token and not _tokens_match(query_token, custom_token):
+                logger.warning("twilio media stream authentication failed")
+                await _close_media(websocket, 1008)
+                return
+            if query_claims is not None:
+                token = query_token
+                claims = query_claims
+            else:
+                token = custom_token
+                claims = _stream_claims(settings, state.tokens, token)
+                if claims is None:
+                    logger.warning("twilio media stream authentication failed")
+                    await _close_media(websocket, 1008)
+                    return
             alert = None
             if claims.get("aid"):
                 alert = state.alerts.peek(str(claims.get("aid")))
                 subject = normalize_e164(str(claims.get("sub") or ""))
                 if alert is None or subject is None or normalize_e164(alert.to) != subject:
-                    await websocket.close(code=1008)
+                    logger.warning("twilio media stream authentication failed")
+                    await _close_media(websocket, 1008)
                     return
             config_error = settings.provider_config_error()
             if config_error:
                 logger.warning("provider is not configured")
-                await websocket.close(code=1011)
+                await _close_media(websocket, 1011)
                 return
             reservation = state.ledger.reserve_call()
             if reservation is None:
@@ -404,7 +434,7 @@ def _register_routes(app: FastAPI) -> None:
                     await complete_call(settings, state.http, call_sid)
                 except Exception:
                     logger.warning("unable to complete call after cap")
-                await websocket.close(code=1008)
+                await _close_media(websocket, 1008)
                 return
             sink = TwilioMediaSink(
                 websocket,
@@ -429,10 +459,7 @@ def _register_routes(app: FastAPI) -> None:
                     state.alerts.discard(alert.id)
         except Exception:
             logger.warning("twilio media stream ended")
-            try:
-                await websocket.close(code=1011)
-            except Exception:
-                pass
+            await _close_media(websocket, 1011)
 
     @app.websocket("/voice/stream")
     async def voice_stream(websocket: WebSocket):
@@ -519,11 +546,39 @@ def _register_routes(app: FastAPI) -> None:
         await run()
 
 
-async def _read_twilio_start(websocket: WebSocket) -> dict:
-    deadline = time.monotonic() + 10
+def _stream_claims(settings: Settings, issued: IssuedTokens, token: str) -> dict | None:
+    if not token:
+        return None
+    claims = verify_stream_token(settings.twilio_auth_token, token)
+    if claims is None or not issued.contains(token):
+        return None
+    return claims
+
+
+def _tokens_match(left: str, right: str) -> bool:
+    if len(left) != len(right):
+        return False
+    return hmac.compare_digest(left, right)
+
+
+async def _close_media(websocket: WebSocket, code: int) -> None:
+    try:
+        await websocket.close(code=code)
+    except Exception:
+        pass
+
+
+async def _read_twilio_start(websocket: WebSocket, *, timeout: float | None = None) -> dict:
+    budget = TWILIO_MEDIA_START_TIMEOUT if timeout is None else timeout
+    deadline = time.monotonic() + budget
     while time.monotonic() < deadline:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
         try:
-            message = await asyncio.wait_for(websocket.receive(), timeout=max(0.1, deadline - time.monotonic()))
+            message = await asyncio.wait_for(websocket.receive(), timeout=remaining)
+        except TimeoutError as exc:
+            raise TimeoutError("timed out waiting for the Twilio start event") from exc
         except WebSocketDisconnect as exc:
             raise ConnectionError("disconnected before start") from exc
         if message["type"] == "websocket.disconnect":
