@@ -1,4 +1,4 @@
-# HA Voice Bridge
+# HA Phone Bridge
 
 Full-duplex household voice for Home Assistant. One tap in the browser, or a Twilio phone call, talks to the same Home Assistant tools. Switch the realtime provider between OpenAI and Gemini in the add-on options.
 
@@ -6,7 +6,7 @@ This is a Home Assistant OS add-on. Secrets, phone numbers, and API keys belong 
 
 ## Install
 
-On Home Assistant OS, copy this `ha_voice_bridge` directory to `/addons/local/ha_voice_bridge` (the directory that contains `config.yaml`, not a parent folder). Then open **Settings → Add-ons → Add-on store**, refresh, and install **HA Voice Bridge** from the local section. Start it after you fill in the options below. The sidebar panel is **Voice**.
+On Home Assistant OS, copy this `ha_voice_bridge` directory to `/addons/local/ha_voice_bridge` (the directory that contains `config.yaml`, not a parent folder). Then open **Settings → Add-ons → Add-on store**, refresh, and install **HA Phone Bridge** from the local section. Start it after you fill in the options below. The sidebar panel is **Phone Bridge**.
 
 The add-on also publishes TCP `8099` on the host so a tunnel or a LAN browser can reach it. Do not forward that port to the internet. Phone audio must arrive through an HTTPS tunnel that you control. Browser audio can use that tunnel or the ingress panel.
 
@@ -29,7 +29,7 @@ Changing the provider takes effect on the next call. Restart the add-on after yo
 
 ## Browser voice page
 
-Open the **Voice** panel (ingress) or `http://<ha-host>:8099/`. The page is a small standalone web app: tap to talk, end call, mute, a live status light, the active provider, and a collapsible transcript. Audio is full duplex. Speaking over the assistant stops playback (barge-in).
+Open the **Phone Bridge** panel (ingress) or `http://<ha-host>:8099/`. The page is a small standalone web app: tap to talk, end call, mute, a live status light, the active provider, and a collapsible transcript. Audio is full duplex. Speaking over the assistant stops playback (barge-in).
 
 Microphone access needs a secure context. Ingress and an HTTPS tunnel both qualify. iOS Safari can add the page to the Home Screen; the manifest scope is the voice page.
 
@@ -209,4 +209,4 @@ pytest
 - The webhook works but the audio socket closes: the tunnel is not forwarding WebSockets, or the provider API key for the selected provider is empty.
 - `/api/alert` returns 403 from an automation: the request is not a direct private connection, a proxy header is being added, or the destination is not allowlisted. Call `http://ha_voice_bridge:8099/api/alert` from Home Assistant, not through the public hostname.
 - `/api/alert` returns 401: `X-Alert-Secret` does not match.
-- The Voice panel loads without styles: the ingress base path was missing. Reload the panel. The page sets `<base href>` from `X-Ingress-Path`.
+- The Phone Bridge panel loads without styles: the ingress base path was missing. Reload the panel. The page sets `<base href>` from `X-Ingress-Path`.

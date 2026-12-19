@@ -1,5 +1,5 @@
-name: HA Voice Bridge
-version: "1.0.0"
+name: HA Phone Bridge
+version: "1.0.1"
 slug: ha_voice_bridge
 description: Full-duplex household voice for Home Assistant, from the browser and from Twilio calls.
 arch:
@@ -12,11 +12,11 @@ homeassistant_api: true
 ingress: true
 ingress_port: 8099
 panel_icon: mdi:phone-in-talk
-panel_title: Voice
+panel_title: Phone Bridge
 ports:
   "8099/tcp": 8099
 ports_description:
-  "8099/tcp": Voice page, Twilio webhooks, and the internal alert API. Do not forward this port to the internet.
+  "8099/tcp": Phone Bridge page, Twilio webhooks, and the internal alert API. Do not forward this port to the internet.
 options:
   provider: openai
   openai_api_key: ""

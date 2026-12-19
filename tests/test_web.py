@@ -11,8 +11,14 @@ async def test_voice_page_is_mobile_ready_and_ingress_aware(application):
         page = await client.get("/")
         assert page.status_code == 200
         assert "Tap to talk" in page.text
+        assert "<title>HA Phone Bridge</title>" in page.text
+        assert "<h1>Phone Bridge</h1>" in page.text
         assert 'base href="/"' in page.text
         assert "manifest.webmanifest" in page.text
+        manifest = await client.get("/static/manifest.webmanifest")
+        assert manifest.status_code == 200
+        assert manifest.json()["name"] == "HA Phone Bridge"
+        assert manifest.json()["short_name"] == "Phone Bridge"
         health = await client.get("/api/health")
         assert health.json()["provider"] == "openai"
         assert health.json()["model"] == "gpt-realtime-2.1-mini"
