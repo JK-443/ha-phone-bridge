@@ -122,7 +122,11 @@ def parse_gemini_message(message: dict) -> list[ProviderEvent]:
                             final=False,
                         )
                     )
-        if server.get("turnComplete") is True or server.get("turn_complete") is True:
+        turn_done = server.get("turnComplete") is True or server.get("turn_complete") is True
+        # Interruption ends the model turn. Emitting response_done after any
+        # audio in this same message lets the session drop that tail, then play
+        # the next reply.
+        if turn_done or server.get("interrupted") is True:
             events.append(ProviderEvent(kind="response_done"))
 
     events.extend(_transcription_events(message.get("inputTranscription"), "user"))

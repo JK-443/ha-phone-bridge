@@ -140,6 +140,26 @@ def _entity_bypass(entity_id: str) -> bool:
     return _ENTITY_BYPASS.search(object_id) is not None
 
 
+def hidden_from_voice_listing(entity_id: str, extra_blocked_entities: list[str] | None = None) -> bool:
+    """Entities the prompt must not advertise as controllable.
+
+    Alarm panels and locks are omitted even when their domain is allowlisted,
+    because disarm, trigger, unlock, and open stay permanently blocked.
+    Entity ids that name those actions, and extra blocked patterns, are omitted too.
+    """
+    text = (entity_id or "").strip()
+    if not text or "." not in text:
+        return True
+    domain = text.split(".", 1)[0].casefold()
+    if domain in _ALARM_DOMAINS or domain == "lock":
+        return True
+    if _entity_bypass(text):
+        return True
+    if _matches_any(text, list(extra_blocked_entities or [])):
+        return True
+    return False
+
+
 def permanent_security_reason(domain: str, service: str, entity_ids: list[str]) -> str | None:
     """Reason string when a call hits a block that options cannot disable."""
     full = f"{domain}.{service}"

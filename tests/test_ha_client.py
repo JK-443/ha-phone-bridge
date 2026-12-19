@@ -94,3 +94,19 @@ def test_options_file_and_env_override(tmp_path, monkeypatch):
     assert loaded.openai_api_key == "sk-from-env"
     monkeypatch.setenv("PROVIDER", "openai")
     assert load_settings(str(options)).provider == "openai"
+
+
+def test_log_transcripts_defaults_off_and_loads_from_options(tmp_path, monkeypatch):
+    assert Settings().log_transcripts is False
+    options = tmp_path / "options.json"
+    options.write_text(
+        json.dumps({"log_transcripts": True, "openai_vad_eagerness": "low", "openai_noise_reduction": "off"}),
+        encoding="utf-8",
+    )
+    monkeypatch.delenv("LOG_TRANSCRIPTS", raising=False)
+    monkeypatch.delenv("OPENAI_VAD_EAGERNESS", raising=False)
+    loaded = load_settings(str(options))
+    assert loaded.log_transcripts is True
+    assert loaded.openai_vad_eagerness == "low"
+    assert loaded.openai_noise_reduction == "off"
+    assert loaded.resolved_transcription_model() == "gpt-4o-mini-transcribe"

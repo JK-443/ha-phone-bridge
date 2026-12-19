@@ -27,6 +27,10 @@ def openai_websocket_url(base_url: str, model: str) -> str:
     return f"{base_url}{separator}model={quote(model)}"
 
 
+_VAD_EAGERNESS = {"auto", "low", "medium", "high"}
+_NOISE_REDUCTION = {"near_field", "far_field"}
+
+
 def build_openai_session_update(
     *,
     model: str,
@@ -35,13 +39,30 @@ def build_openai_session_update(
     tools: list[dict],
     surface: str,
     transcription_model: str = "",
+    vad_eagerness: str = "auto",
+    noise_reduction: str = "near_field",
 ) -> dict:
     codec = SurfaceCodec("openai", surface)
     input_format, output_format = codec.openai_format()
+    eagerness = (vad_eagerness or "auto").strip().lower()
+    if eagerness not in _VAD_EAGERNESS:
+        eagerness = "auto"
+    reduction = (noise_reduction or "near_field").strip().lower()
+    if reduction in {"off", "none", "false", "disabled"}:
+        noise: dict | None = None
+    elif reduction in _NOISE_REDUCTION:
+        noise = {"type": reduction}
+    else:
+        noise = {"type": "near_field"}
+    # Semantic VAD waits for the end of a thought instead of a short silence,
+    # which is what was making phone turns cut the caller off. Near-field
+    # noise reduction is the phone / handset profile.
     audio_input: dict = {
         "format": input_format,
+        "noise_reduction": noise,
         "turn_detection": {
-            "type": "server_vad",
+            "type": "semantic_vad",
+            "eagerness": eagerness,
             "create_response": True,
             "interrupt_response": True,
         },
@@ -152,7 +173,9 @@ class OpenAIRealtimeSession(RealtimeConnection):
             instructions=self.instructions,
             tools=self.tools,
             surface=self.surface,
-            transcription_model=self.settings.openai_transcription_model,
+            transcription_model=self.settings.resolved_transcription_model(),
+            vad_eagerness=self.settings.openai_vad_eagerness,
+            noise_reduction=self.settings.openai_noise_reduction,
         )
 
     def is_ready_message(self, message: dict) -> bool:

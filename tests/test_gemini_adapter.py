@@ -86,6 +86,7 @@ def test_parse_audio_interruption_and_tool_call():
     assert any(event.kind == "audio" and event.audio == audio_bytes for event in events)
     interrupted = parse_gemini_message({"serverContent": {"interrupted": True}})
     assert interrupted[0].kind == "interrupted"
+    assert interrupted[-1].kind == "response_done"
     speech = parse_gemini_message({"server_content": {"speech_state": "SPEECH"}})
     assert speech[0].kind == "speech_started"
     tool = parse_gemini_message(
