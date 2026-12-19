@@ -65,6 +65,9 @@ class TwilioMediaSink:
         self.call_sid = call_sid
         self._hangup = hangup
         self._hold_audio = False
+        # AMD voicemail takeover replaces the live TwiML. Completing the call
+        # here would cut off the greeting we are about to leave.
+        self.complete_on_close = True
 
     async def started(self, meta: dict) -> None:
         return None
@@ -101,10 +104,11 @@ class TwilioMediaSink:
         return None
 
     async def hangup(self) -> None:
-        try:
-            await self._hangup(self.call_sid)
-        except Exception:
-            logger.warning("twilio call completion failed")
+        if self.complete_on_close:
+            try:
+                await self._hangup(self.call_sid)
+            except Exception:
+                logger.warning("twilio call completion failed")
         try:
             await self.ws.close()
         except Exception:

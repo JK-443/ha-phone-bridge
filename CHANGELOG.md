@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.10
+
+- Outbound `/api/alert` calls use Twilio Async Answering Machine Detection by default. Human pickup still connects immediately. When a machine or fax answers, the live assistant stops instead of talking to the greeting. The default action leaves one XML-escaped alert message after the beep and hangs up. Set `outbound_voicemail_action` to `hangup` to end the call without leaving a message. `/twilio/amd` checks Twilio signatures the same way as `/twilio/voice`.
+
 ## 1.0.9
 
 - Outbound `/api/alert` calls speak the alert out loud as soon as the realtime session is ready. The alert turn tells the model to say the alert text first and not call tools. Early pickup "Hello?", noise, or a tool call cannot cancel the alert before it is spoken. Add-on logs record secret-free call lifecycle events: alert injected, first TTS audio sent, response done, and barge-in.

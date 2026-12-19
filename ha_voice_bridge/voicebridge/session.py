@@ -127,11 +127,27 @@ class SessionRunner:
         self._alert_audio_sent = False
         self._alert_reinjected = False
         self._first_audio_logged = False
+        self.suppressed = False
 
     def request_stop(self, reason: str) -> None:
         if self.stop_reason == "completed":
             self.stop_reason = reason
         self._stop.set()
+
+    async def suppress_for_voicemail(self) -> None:
+        """Stop Jarvis talking to a greeting without ending the Twilio call."""
+        self.suppressed = True
+        self.muted = True
+        self._drop_audio = True
+        self.response_active = False
+        try:
+            await self.sink.barge_in()
+        except Exception:
+            logger.warning("voicemail barge-in clear failed")
+        try:
+            await self.provider.cancel()
+        except Exception:
+            logger.warning("voicemail response cancel failed")
 
     async def run(self, inbound) -> None:
         try:
@@ -189,6 +205,8 @@ class SessionRunner:
             self._cancelled_tools.add(event.detail)
             return
         if event.kind in {"speech_started", "interrupted"}:
+            if self.suppressed:
+                return
             await self._barge_in()
             return
         if event.kind == "response_started":
@@ -196,7 +214,7 @@ class SessionRunner:
             await self._resume_output()
             return
         if event.kind == "audio" and event.audio:
-            if self._drop_audio:
+            if self._drop_audio or self.suppressed:
                 return
             self.response_active = True
             outbound = self.codec.outbound(event.audio)
@@ -269,6 +287,8 @@ class SessionRunner:
             await self._resume_output()
 
     async def _resume_output(self) -> None:
+        if self.suppressed:
+            return
         self._drop_audio = False
         resume = getattr(self.sink, "resume_audio", None)
         if resume is None:

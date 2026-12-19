@@ -60,6 +60,12 @@ configuration:
   alert_allowlist:
     name: Alert destinations
     description: E.164 numbers /api/alert may dial. If empty, the inbound caller allowlist is used.
+  outbound_voicemail_detection:
+    name: Outbound voicemail detection
+    description: Detect answering machines on outbound alert calls with Twilio AMD. When a machine answers, the live assistant stops and the configured voicemail action runs. Human pickup is not delayed.
+  outbound_voicemail_action:
+    name: Outbound voicemail action
+    description: leave_message speaks the alert once after the voicemail greeting and hangs up. hangup ends the call without leaving a message.
   extra_blocked_services:
     name: Extra blocked services
     description: domain.service patterns, for example cover.open_cover. Alarm disarm and lock unlock stay blocked even if this list is empty.

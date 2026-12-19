@@ -173,6 +173,18 @@ def say_hangup_twiml(message: str) -> str:
     )
 
 
+def hangup_twiml() -> str:
+    return '<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>'
+
+
+def pause_twiml(seconds: int = 60) -> str:
+    length = max(1, min(int(seconds), 120))
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        f'<Response><Pause length="{length}"/></Response>'
+    )
+
+
 def connect_stream_twiml(ws_url: str, token: str, alert_id: str | None = None) -> str:
     params = f'<Parameter name="token" value="{xml_escape(token)}"/>'
     if alert_id:
