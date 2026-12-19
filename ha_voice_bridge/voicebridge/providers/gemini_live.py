@@ -5,7 +5,9 @@ from __future__ import annotations
 import base64
 from urllib.parse import quote
 
+from voicebridge.callers import pickup_greeting_instruction
 from voicebridge.providers.base import (
+    ALERT_SPEAK_INSTRUCTIONS,
     ProviderError,
     ProviderEvent,
     RealtimeConnection,
@@ -220,21 +222,14 @@ class GeminiLiveSession(RealtimeConnection):
             }
         )
 
-    async def greet(self) -> None:
+    async def greet(self, caller_name: str | None = None) -> None:
         await self.send_json(
             {
                 "clientContent": {
                     "turns": [
                         {
                             "role": "user",
-                            "parts": [
-                                {
-                                    "text": (
-                                        "The call just connected. Greet the caller now, "
-                                        "following the session instructions."
-                                    )
-                                }
-                            ],
+                            "parts": [{"text": pickup_greeting_instruction(caller_name)}],
                         }
                     ],
                     "turnComplete": True,
@@ -247,6 +242,17 @@ class GeminiLiveSession(RealtimeConnection):
             {
                 "clientContent": {
                     "turns": [{"role": "user", "parts": [{"text": text}]}],
+                    "turnComplete": True,
+                }
+            }
+        )
+
+    async def announce_alert(self, text: str) -> None:
+        spoken = f"{ALERT_SPEAK_INSTRUCTIONS} Alert: {text}"
+        await self.send_json(
+            {
+                "clientContent": {
+                    "turns": [{"role": "user", "parts": [{"text": spoken}]}],
                     "turnComplete": True,
                 }
             }

@@ -13,6 +13,13 @@ class ProviderError(Exception):
     pass
 
 
+ALERT_SPEAK_INSTRUCTIONS = (
+    "Speak the alert text out loud immediately, in one or two short sentences. "
+    "Say the alert directly. Do not call any tools. Do not look anything up first. "
+    "Do not greet. Do not ask a question."
+)
+
+
 @dataclass
 class ToolCall:
     call_id: str
@@ -90,7 +97,10 @@ class RealtimeConnection:
     async def speak(self, text: str) -> None:
         raise NotImplementedError
 
-    async def greet(self) -> None:
+    async def announce_alert(self, text: str) -> None:
+        await self.speak(text)
+
+    async def greet(self, caller_name: str | None = None) -> None:
         raise NotImplementedError
 
     async def cancel(self) -> None:

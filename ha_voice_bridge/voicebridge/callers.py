@@ -15,7 +15,11 @@ _ANGLE = re.compile(r"^(?P<name>.+?)\s*<(?P<number>[^>]+)>\s*$")
 _COLON = re.compile(r"^(?P<name>[^:]+):\s*(?P<number>.+)$")
 _EQUALS = re.compile(r"^(?P<number>.+?)\s*=\s*(?P<name>.+)$")
 _NAME_CHARS = re.compile(r"[^\w\s'\-]", re.UNICODE)
-_UNNAMED_GREETING = "Hi, what can I help you with?"
+_UNNAMED_GREETING = "Hey, what can I do for you?"
+_AFTER_GREETING = (
+    "After the initial pickup greeting, respond directly to each request with no "
+    "repeated greeting, no name prefix, and no conversational filler."
+)
 
 
 def greeting_name(value: str | None) -> str | None:
@@ -115,9 +119,21 @@ def name_from_ha_headers(headers) -> str | None:
 
 
 def inbound_greeting_example(caller_name: str | None) -> str:
-    if caller_name:
-        return f"Hi {caller_name}, what can I help you with?"
+    name = greeting_name(caller_name) if caller_name else None
+    if name:
+        return f"Hey {name}, what can I do for you?"
     return _UNNAMED_GREETING
+
+
+def pickup_greeting_instruction(caller_name: str | None = None) -> str:
+    """One-time connect greeting. This text is not part of the standing prompt."""
+    line = inbound_greeting_example(caller_name)
+    return (
+        "The call just connected. Say this one brief pickup greeting out loud now, "
+        f"then stop and wait: '{line}' "
+        "No filler words, no extra chatter, and do not wait for them to speak first. "
+        "Do not call tools."
+    )
 
 
 def session_caller_note(direction: str, caller_name: str | None = None) -> str:
@@ -125,33 +141,36 @@ def session_caller_note(direction: str, caller_name: str | None = None) -> str:
     if direction == "inbound":
         if name:
             return (
-                f"The caller is {name}. Always greet them by name right away when the call connects, "
-                f"for example: '{inbound_greeting_example(name)}' Never recite phone numbers."
+                f"The caller is {name}. {_AFTER_GREETING} Never recite phone numbers."
             )
         return (
-            "The caller is an allowlisted household phone. Greet them warmly without guessing a name, "
-            f"for example: '{_UNNAMED_GREETING}' Never recite phone numbers."
+            "The caller is an allowlisted household phone. Never guess a name. "
+            f"{_AFTER_GREETING} Never recite phone numbers."
         )
     if direction == "outbound":
         if name:
             return (
-                f"You placed this call to {name} about an urgent alert. Address them by name naturally. "
-                "Speak the alert immediately. Do not open with a 'what can I help you with?' greeting. "
-                "Never recite phone numbers."
+                f"You placed this call to {name} about an urgent alert. "
+                "Speak the alert text out loud immediately, in one or two short sentences. "
+                "Do not call tools before speaking the alert. Do not look anything up first. "
+                "Do not open with a pickup greeting. Never recite phone numbers. "
+                f"{_AFTER_GREETING}"
             )
         return (
             "You placed this call to an allowlisted household phone about an urgent alert. "
-            "Speak the alert immediately. Do not open with a 'what can I help you with?' greeting. "
-            "Never recite phone numbers."
+            "Speak the alert text out loud immediately, in one or two short sentences. "
+            "Do not call tools before speaking the alert. Do not look anything up first. "
+            "Do not open with a pickup greeting. Never recite phone numbers. "
+            f"{_AFTER_GREETING}"
         )
     if name:
         return (
-            f"The person is {name}, using the in-home voice panel. Always greet them by name right away "
-            f"when the session starts, for example: '{inbound_greeting_example(name)}' Never recite phone numbers."
+            f"The person is {name}, using the in-home voice panel. "
+            f"{_AFTER_GREETING} Never recite phone numbers."
         )
     return (
-        "The person is using the in-home voice panel. Greet them warmly without guessing a name, "
-        f"for example: '{_UNNAMED_GREETING}'"
+        "The person is using the in-home voice panel. Never guess a name. "
+        f"{_AFTER_GREETING}"
     )
 
 
