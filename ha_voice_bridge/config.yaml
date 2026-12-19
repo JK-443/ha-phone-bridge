@@ -1,5 +1,5 @@
 name: HA Phone Bridge
-version: "1.0.6"
+version: "1.0.7"
 slug: ha_voice_bridge
 description: Full-duplex household voice for Home Assistant, from the browser and from Twilio calls.
 arch:
@@ -47,6 +47,7 @@ options:
     - climate
     - media_player
     - input_boolean
+    - select
     - script
   system_prompt: ""
   log_calls: true

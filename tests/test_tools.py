@@ -317,3 +317,309 @@ async def test_entity_snapshot_is_cached_and_injected_into_instructions():
             raise RuntimeError("down")
 
     assert await instructions_with_entities("BASE", Broken(), settings) == "BASE"
+
+
+def _outback_and_light_states():
+    states = [
+        {
+            "entity_id": "input_select.outback_engine_status",
+            "state": "Running",
+            "attributes": {
+                "friendly_name": "Outback Engine Status",
+                "options": ["Off", "Running", "Warming Up"],
+            },
+        },
+        {
+            "entity_id": "sensor.outback_status",
+            "state": "Warming Up",
+            "attributes": {"friendly_name": "Outback Status"},
+        },
+        {
+            "entity_id": "binary_sensor.outback_ignition",
+            "state": "off",
+            "attributes": {"friendly_name": "Outback Ignition"},
+        },
+        {
+            "entity_id": "sensor.outback_running_cost_total",
+            "state": "12.4",
+            "attributes": {"friendly_name": "Outback Running Cost Total"},
+        },
+        {
+            "entity_id": "select.outback_climate_preset",
+            "state": "Auto",
+            "attributes": {
+                "friendly_name": "Outback Climate Preset",
+                "options": ["Auto", "Full Cool", "Full Heat", "Warm Up", "Cool Down"],
+            },
+        },
+        {
+            "entity_id": "light.kitchen_main_lights_2",
+            "state": "on",
+            "attributes": {"friendly_name": "Kitchen Main Lights"},
+        },
+        {
+            "entity_id": "light.backyard_status_led",
+            "state": "on",
+            "attributes": {"friendly_name": "Backyard Status LED"},
+        },
+        {
+            "entity_id": "light.basement_game_area_sechub_status_led",
+            "state": "on",
+            "attributes": {"friendly_name": "Basement Game Area Sechub Status LED"},
+        },
+        {
+            "entity_id": "light.living_room_combined",
+            "state": "on",
+            "attributes": {"friendly_name": "Living Room Combined"},
+        },
+        {
+            "entity_id": "light.living_room_main_lights",
+            "state": "off",
+            "attributes": {"friendly_name": "Living Room Main Lights"},
+        },
+    ]
+    for index in range(20):
+        states.append(
+            {
+                "entity_id": f"automation.outback_helper_{index:02d}",
+                "state": "on",
+                "attributes": {"friendly_name": f"Outback Helper {index:02d}"},
+            }
+        )
+        states.append(
+            {
+                "entity_id": f"light.aaa_room_{index:02d}",
+                "state": "off",
+                "attributes": {"friendly_name": f"AAA Room {index:02d}"},
+            }
+        )
+    areas = {
+        "light.kitchen_main_lights_2": "Kitchen",
+        "light.living_room_combined": "Living Room",
+        "light.living_room_main_lights": "Living Room",
+    }
+    return states, areas
+
+
+def test_outback_running_partial_search_ranks_running_state():
+    states, areas = _outback_and_light_states()
+    found = search_states(states, areas, query="outback running")
+    ids = [item["entity_id"] for item in found]
+    assert "input_select.outback_engine_status" in ids
+    assert "sensor.outback_running_cost_total" in ids
+    assert ids.index("input_select.outback_engine_status") < ids.index("automation.outback_helper_00")
+    assert found[0]["entity_id"] in {
+        "input_select.outback_engine_status",
+        "sensor.outback_running_cost_total",
+    }
+    engine = next(item for item in found if item["entity_id"] == "input_select.outback_engine_status")
+    assert engine["options"] == ["Off", "Running", "Warming Up"]
+    preset = search_states(states, areas, query="outback climate preset")
+    assert preset[0]["entity_id"] == "select.outback_climate_preset"
+    assert "Warm Up" in preset[0]["options"]
+    outback_only = search_states(states, areas, query="outback")
+    assert outback_only[0]["entity_id"].startswith(("input_select.", "sensor.", "select.", "binary_sensor."))
+    assert not outback_only[0]["entity_id"].startswith("automation.")
+
+
+def test_lights_on_search_ranks_active_real_lights_and_filters_state():
+    states, areas = _outback_and_light_states()
+    ranked = search_states(states, areas, query="lights on", domain="light")
+    ids = [item["entity_id"] for item in ranked]
+    assert "light.kitchen_main_lights_2" in ids
+    assert "light.backyard_status_led" not in ids
+    assert "light.basement_game_area_sechub_status_led" not in ids
+    assert "light.living_room_combined" not in ids
+    filtered = search_states(states, areas, query="lights", domain="light", state="on")
+    filtered_ids = [item["entity_id"] for item in filtered]
+    assert filtered_ids == ["light.kitchen_main_lights_2"]
+    explicit_led = search_states(states, areas, query="status led", domain="light")
+    assert any(item["entity_id"] == "light.backyard_status_led" for item in explicit_led)
+
+
+def test_summary_includes_real_lights_on_and_skips_status_leds():
+    states, areas = _outback_and_light_states()
+    summary = summarize(states, areas)
+    ids = [item["entity_id"] for item in summary["lights_on"]]
+    assert "light.kitchen_main_lights_2" in ids
+    assert "light.backyard_status_led" not in ids
+    assert "light.living_room_combined" not in ids
+
+
+def test_startup_context_lists_room_devices_before_unassigned_helpers():
+    states = [
+        {
+            "entity_id": "light.kitchen_main_lights_2",
+            "state": "on",
+            "attributes": {"friendly_name": "Kitchen Main Lights"},
+        },
+        {
+            "entity_id": "light.backyard_status_led",
+            "state": "on",
+            "attributes": {"friendly_name": "Backyard Status LED"},
+        },
+        {
+            "entity_id": "select.outback_climate_preset",
+            "state": "Auto",
+            "attributes": {"friendly_name": "Outback Climate Preset", "options": ["Auto", "Warm Up"]},
+        },
+    ]
+    for index in range(90):
+        states.append(
+            {
+                "entity_id": f"input_boolean.helper_{index:02d}",
+                "state": "off",
+                "attributes": {"friendly_name": f"Helper {index:02d}"},
+            }
+        )
+        states.append(
+            {
+                "entity_id": f"script.helper_{index:02d}",
+                "state": "off",
+                "attributes": {"friendly_name": f"Script Helper {index:02d}"},
+            }
+        )
+    areas = {"light.kitchen_main_lights_2": "Kitchen"}
+    text = format_controllable_context(states, areas, _settings())
+    assert "Kitchen: light.kitchen_main_lights_2 (Kitchen Main Lights) [on]" in text
+    assert "backyard_status_led" not in text
+    kitchen_at = text.index("Kitchen:")
+    unassigned_at = text.index("Unassigned:")
+    assert kitchen_at < unassigned_at
+    assert "select.outback_climate_preset" in text
+
+
+@pytest.mark.asyncio
+async def test_select_options_and_safe_select_control():
+    ha = FakeHA()
+    ha.states.append(
+        {
+            "entity_id": "select.outback_climate_preset",
+            "state": "Auto",
+            "attributes": {
+                "friendly_name": "Outback Climate Preset",
+                "options": ["Auto", "Full Cool", "Full Heat", "Warm Up", "Cool Down"],
+            },
+        }
+    )
+    settings = _settings()
+    found = await execute_tool("search_entities", {"query": "outback climate preset"}, ha, settings)
+    assert found["entities"][0]["options"][0] == "Auto"
+    state = await execute_tool(
+        "get_entity_state",
+        {"entity_id": "select.outback_climate_preset"},
+        ha,
+        settings,
+    )
+    assert "Warm Up" in state["entity"]["options"]
+    allowed = await execute_tool(
+        "call_service",
+        {
+            "domain": "select",
+            "service": "select_option",
+            "entity_id": "select.outback_climate_preset",
+            "service_data": {"option": "Full Heat"},
+        },
+        ha,
+        settings,
+    )
+    assert allowed["ok"] is True
+    assert ha.service_calls[-1][0] == "select"
+    blocked = await execute_tool(
+        "call_service",
+        {
+            "domain": "select",
+            "service": "select_option",
+            "entity_id": "select.alarm_mode",
+            "service_data": {"option": "Disarmed"},
+        },
+        ha,
+        settings,
+    )
+    assert blocked["blocked"] is True
+    lock = await execute_tool(
+        "call_service",
+        {"domain": "lock", "service": "unlock", "entity_id": "lock.front_door"},
+        ha,
+        settings,
+    )
+    assert lock["blocked"] is True
+
+
+@pytest.mark.asyncio
+async def test_script_schema_discovery_and_parameterized_call():
+    ha = FakeHA()
+    ha.states.append(
+        {
+            "entity_id": "script.announce_to_person",
+            "state": "off",
+            "attributes": {"friendly_name": "Announce to Person"},
+        }
+    )
+
+    async def get_services(timeout=None):
+        return [
+            {
+                "domain": "script",
+                "services": {
+                    "announce_to_person": {
+                        "name": "Announce to Person",
+                        "description": "Speak a message in the person's current room if they are home.",
+                        "fields": {
+                            "message": {
+                                "description": "What to say",
+                                "required": True,
+                                "example": "Dinner is ready",
+                                "selector": {"text": {}},
+                            },
+                            "person": {"description": "Person entity", "selector": {"entity": {}}},
+                            "room": {"description": "Optional room override", "selector": {"text": {}}},
+                        },
+                    },
+                    "turn_on": {"name": "Turn on", "fields": {}},
+                },
+            }
+        ]
+
+    ha.get_services = get_services
+    settings = _settings()
+    schema = await execute_tool(
+        "get_service_schema",
+        {"domain": "script", "service": "announce_to_person"},
+        ha,
+        settings,
+    )
+    assert schema["ok"] is True
+    assert schema["services"][0]["service"] == "announce_to_person"
+    field_names = [field["name"] for field in schema["services"][0]["fields"]]
+    assert field_names == ["message", "person", "room"]
+    searched = await execute_tool("search_entities", {"query": "announce person", "domain": "script"}, ha, settings)
+    assert searched["entities"][0]["fields"][0]["name"] == "message"
+    called = await execute_tool(
+        "call_service",
+        {
+            "domain": "script",
+            "service": "announce_to_person",
+            "service_data": {"message": "Dinner is ready", "person": "person.sam"},
+        },
+        ha,
+        settings,
+    )
+    assert called["ok"] is True
+    assert ha.service_calls[-1] == (
+        "script",
+        "announce_to_person",
+        {"message": "Dinner is ready", "person": "person.sam"},
+    )
+    blocked = await execute_tool(
+        "call_service",
+        {
+            "domain": "script",
+            "service": "announce_to_person",
+            "service_data": {"message": "Unlock", "target": "lock.front_door"},
+        },
+        ha,
+        settings,
+    )
+    assert blocked["blocked"] is True
+    assert ha.service_calls[-1][1] == "announce_to_person"

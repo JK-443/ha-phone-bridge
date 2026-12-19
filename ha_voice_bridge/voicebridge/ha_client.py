@@ -119,3 +119,11 @@ class HAClient:
         if isinstance(payload, list):
             return [item for item in payload if isinstance(item, dict)]
         return []
+
+    async def get_services(self, *, timeout: float = 15) -> list[dict]:
+        response = await self._request("GET", "/services", timeout=timeout)
+        self._raise_for_status(response)
+        payload = response.json()
+        if not isinstance(payload, list):
+            raise HAError(502, "unexpected services payload")
+        return [item for item in payload if isinstance(item, dict)]

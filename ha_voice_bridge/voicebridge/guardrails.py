@@ -23,12 +23,35 @@ DEFAULT_ALLOWED_DOMAINS: tuple[str, ...] = (
     "climate",
     "media_player",
     "input_boolean",
+    "select",
+    "script",
+)
+
+# Previous default allowlist, before select was added. Saved add-on options
+# that still match this list pick up select on upgrade.
+LEGACY_DEFAULT_ALLOWED_DOMAINS: tuple[str, ...] = (
+    "light",
+    "switch",
+    "scene",
+    "climate",
+    "media_player",
+    "input_boolean",
     "script",
 )
 
 _ALARM_DOMAINS = frozenset({"alarm_control_panel", "alarmo"})
 _LOCK_OPEN_SERVICES = frozenset({"unlock", "open"})
 _ALARM_EXACT = frozenset({"alarm_disarm", "disarm", "alarm_trigger", "trigger"})
+_SCRIPT_BUILTIN_SERVICES = frozenset({"turn_on", "turn_off", "toggle", "reload"})
+_ENTITY_ID_VALUE = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$", re.IGNORECASE)
+_SECURITY_SELECT = re.compile(
+    r"(^|[_\-])(alarm|alarmo|lock|garage|security|disarm|bypass|unlock)([_\-]|$)",
+    re.IGNORECASE,
+)
+_SECURITY_OPTION = re.compile(
+    r"disarm|bypass|unlock|open[_\-]?lock|alarm[_\-]?trigger",
+    re.IGNORECASE,
+)
 
 # Service names that disarm, bypass, or clear codes are refused for every domain,
 # including scripts whose service name is the script object id.
@@ -83,7 +106,7 @@ def normalize_action(domain: str | None, service: str | None) -> tuple[str, str]
     return domain_s, service_s
 
 
-def collect_entity_ids(entity_id, service_data: dict | None) -> list[str]:
+def collect_entity_ids(entity_id, service_data: dict | None, *, nested: bool = True) -> list[str]:
     found: list[str] = []
 
     def add(value) -> None:
@@ -98,12 +121,30 @@ def collect_entity_ids(entity_id, service_data: dict | None) -> list[str]:
             for item in value:
                 add(item)
 
+    def walk(value, depth: int = 0) -> None:
+        if depth > 5 or value is None:
+            return
+        if isinstance(value, str):
+            text = value.strip()
+            if text and _ENTITY_ID_VALUE.match(text):
+                found.append(text)
+            return
+        if isinstance(value, dict):
+            for item in list(value.values())[:40]:
+                walk(item, depth + 1)
+            return
+        if isinstance(value, (list, tuple)):
+            for item in list(value)[:40]:
+                walk(item, depth + 1)
+
     add(entity_id)
     data = service_data if isinstance(service_data, dict) else {}
     add(data.get("entity_id"))
     target = data.get("target")
     if isinstance(target, dict):
         add(target.get("entity_id"))
+    if nested:
+        walk(data)
 
     seen: set[str] = set()
     unique: list[str] = []
@@ -112,6 +153,13 @@ def collect_entity_ids(entity_id, service_data: dict | None) -> list[str]:
             seen.add(item)
             unique.append(item)
     return unique
+
+
+def implied_script_entity(domain: str, service: str) -> str | None:
+    """Direct script services such as script.announce_room name the script entity."""
+    if domain != "script" or not service or service in _SCRIPT_BUILTIN_SERVICES:
+        return None
+    return f"script.{service}"
 
 
 def _matches_any(value: str, patterns: list[str]) -> str | None:
@@ -153,6 +201,8 @@ def hidden_from_voice_listing(entity_id: str, extra_blocked_entities: list[str] 
     domain = text.split(".", 1)[0].casefold()
     if domain in _ALARM_DOMAINS or domain == "lock":
         return True
+    if domain in {"select", "input_select"} and _SECURITY_SELECT.search(text.split(".", 1)[-1]):
+        return True
     if _entity_bypass(text):
         return True
     if _matches_any(text, list(extra_blocked_entities or [])):
@@ -160,7 +210,12 @@ def hidden_from_voice_listing(entity_id: str, extra_blocked_entities: list[str] 
     return False
 
 
-def permanent_security_reason(domain: str, service: str, entity_ids: list[str]) -> str | None:
+def permanent_security_reason(
+    domain: str,
+    service: str,
+    entity_ids: list[str],
+    service_data: dict | None = None,
+) -> str | None:
     """Reason string when a call hits a block that options cannot disable."""
     full = f"{domain}.{service}"
     if domain == "lock" and service in _LOCK_OPEN_SERVICES:
@@ -169,9 +224,25 @@ def permanent_security_reason(domain: str, service: str, entity_ids: list[str]) 
         return f"{full} is permanently blocked"
     if _UNIVERSAL_DANGEROUS.search(service):
         return f"{full} is permanently blocked"
+    if domain in {"select", "input_select"}:
+        option = ""
+        if isinstance(service_data, dict):
+            option = str(service_data.get("option") or "")
+        if option and (_SECURITY_OPTION.search(option) or _UNIVERSAL_DANGEROUS.search(option)):
+            return f"{full} option is permanently blocked"
+        for entity_id in entity_ids:
+            object_id = entity_id.split(".", 1)[-1]
+            if entity_id.split(".", 1)[0].casefold() in {"select", "input_select"} and _SECURITY_SELECT.search(
+                object_id
+            ):
+                return f"entity {entity_id} is permanently blocked"
     for entity_id in entity_ids:
         if _entity_bypass(entity_id):
             return f"entity {entity_id} is permanently blocked"
+        entity_domain = entity_id.split(".", 1)[0].casefold() if "." in entity_id else ""
+        if entity_domain in _ALARM_DOMAINS or entity_domain == "lock":
+            if domain == "script" or entity_domain != domain:
+                return f"entity {entity_id} is permanently blocked"
     return None
 
 
@@ -192,7 +263,11 @@ def evaluate_service_call(
     turns those permanent blocks off.
     """
     domain_s, service_s = normalize_action(domain, service)
-    entities = collect_entity_ids(entity_id, service_data)
+    entities = collect_entity_ids(entity_id, service_data, nested=False)
+    checked = collect_entity_ids(entity_id, service_data, nested=True)
+    implied = implied_script_entity(domain_s, service_s)
+    if implied and implied not in checked:
+        checked.append(implied)
     action = f"{domain_s}.{service_s}" if domain_s or service_s else ""
     if not domain_s or not service_s:
         return GuardDecision(
@@ -203,14 +278,14 @@ def evaluate_service_call(
             entity_ids=tuple(entities),
         )
 
-    reason = permanent_security_reason(domain_s, service_s, entities)
+    reason = permanent_security_reason(domain_s, service_s, checked, service_data)
     if reason:
         return GuardDecision(
             allowed=False,
             code="security_blocked",
             action=action,
             message=f"{SECURITY_MESSAGE} ({reason}.)",
-            entity_ids=tuple(entities),
+            entity_ids=tuple(checked),
         )
 
     blocked_service = _matches_any(action, list(extra_blocked_services or []))
@@ -222,10 +297,10 @@ def evaluate_service_call(
             message=(
                 f"{SECURITY_MESSAGE} (matches blocked service pattern {blocked_service!r}.)"
             ),
-            entity_ids=tuple(entities),
+            entity_ids=tuple(checked),
         )
 
-    for entity in entities:
+    for entity in checked:
         blocked_entity = _matches_any(entity, list(extra_blocked_entities or []))
         if blocked_entity:
             return GuardDecision(
