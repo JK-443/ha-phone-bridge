@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.7
+
+- Entity search keeps partial multi-word matches, ranks fuller coverage and active states first, and can filter by state such as `on`. Automations rank lower unless the query asks for them.
+- Light listings, the household summary, and the startup controllable list omit status/indicator LEDs and combined light groups when the constituent lights are also present. `get_summary` includes real lights that are on.
+- Startup context lists room-assigned devices before unassigned helpers so rooms are not crowded out.
+- Safe `select.select_option` is allowed for non-security selects. Search and state reads include `options` for `select` and `input_select`. Security, alarm, lock, and garage selects stay blocked.
+- `get_service_schema` reads Home Assistant service descriptions and fields so parameterized scripts can be called without a hardcoded catalog. Script calls still honor entity ids inside `service_data`.
+
 ## 1.0.6
 
 - OpenAI Realtime sessions use semantic turn detection and near-field noise reduction. Twilio playback is cleared as soon as the caller speaks, and audio queued for the interrupted reply is dropped.

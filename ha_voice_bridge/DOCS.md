@@ -152,15 +152,16 @@ At the start of a call the bridge loads states and areas once and appends a comp
 
 Read tools see every entity the Core REST API returns, including entities hidden from Assist:
 
-- `search_entities` matches words across the entity id, friendly name, and area. Underscores, punctuation, and simple plurals are ignored, so "living room light" finds `light.living_room_main_lights` in the Living Room area. Unavailable entities do not rank above ones that are on or off.
+- `search_entities` matches words across the entity id, friendly name, area, and current state. Underscores, punctuation, and simple plurals are ignored, so "living room light" finds `light.living_room_main_lights` in the Living Room area. Multi-word queries keep partial matches and rank fuller coverage first. Active states rank ahead of off or unavailable. Pass `state` such as `on` to list active entities. Status and indicator LEDs are omitted from light listings. `select` and `input_select` results include `options`.
 - `get_entity_state`
 - `get_entity_history` (1 to 168 hours)
 - `list_areas`
-- `get_summary` — alarm panels, who is home, open doors/windows/covers, and active leak, smoke, gas, CO, safety, tamper, or problem sensors
+- `get_summary` — alarm panels, who is home, open doors/windows/covers, active leak, smoke, gas, CO, safety, tamper, or problem sensors, and real lights that are on
+- `get_service_schema` — Home Assistant service descriptions and fields, defaulting to the `script` domain, so a parameterized script can be called with the right `service_data`
 
-Camera stream tokens, passwords, PINs, coordinates, and entity pictures are not copied into tool results. `get_summary` and `search_entities` return only entity id, state, friendly name, device class, unit, area, and last changed.
+Camera stream tokens, passwords, PINs, coordinates, and entity pictures are not copied into tool results. `get_summary` and `search_entities` return entity id, state, friendly name, device class, unit, area, last changed, and select options when present.
 
-`call_service` runs only domains in **Allowed control domains**. The default list is `light`, `switch`, `scene`, `climate`, `media_player`, `input_boolean`, and `script`.
+`call_service` runs only domains in **Allowed control domains**. The default list is `light`, `switch`, `scene`, `climate`, `media_player`, `input_boolean`, `select`, and `script`.
 
 ## Security guardrails
 

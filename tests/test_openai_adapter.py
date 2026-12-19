@@ -83,6 +83,7 @@ def test_twilio_session_update_uses_pcmu_without_a_rate():
         "get_entity_history",
         "list_areas",
         "get_summary",
+        "get_service_schema",
         "call_service",
     }
     assert all(tool["type"] == "function" for tool in session["tools"])

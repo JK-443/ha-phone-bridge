@@ -16,6 +16,7 @@ def _decision(**kwargs):
             "climate",
             "media_player",
             "input_boolean",
+            "select",
             "script",
         ],
         "extra_blocked_services": [],
@@ -157,6 +158,7 @@ def test_safe_domains_pass():
         ("climate", "set_temperature", "climate.hall"),
         ("media_player", "media_play", "media_player.living_room"),
         ("input_boolean", "turn_on", "input_boolean.guest"),
+        ("select", "select_option", "select.outback_climate_preset"),
         ("script", "turn_on", "script.bedtime"),
     ]
     for domain, service, entity_id in cases:
@@ -182,3 +184,56 @@ def test_case_insensitive_extra_pattern():
         allowed_domains=["cover"],
     )
     assert decision.code == "security_blocked"
+
+
+def test_safe_select_option_is_allowed():
+    decision = _decision(
+        domain="select",
+        service="select_option",
+        entity_id="select.outback_climate_preset",
+        service_data={"option": "Full Heat"},
+    )
+    assert decision.allowed is True
+    assert decision.code == "ok"
+
+
+def test_security_select_and_disarm_option_are_blocked():
+    alarm_mode = _decision(
+        domain="select",
+        service="select_option",
+        entity_id="select.alarm_mode",
+        service_data={"option": "Armed Away"},
+    )
+    assert alarm_mode.code == "security_blocked"
+    garage = _decision(
+        domain="select",
+        service="select_option",
+        entity_id="select.garage_door_mode",
+        service_data={"option": "Open"},
+    )
+    assert garage.code == "security_blocked"
+    disarm_option = _decision(
+        domain="select",
+        service="select_option",
+        entity_id="select.house_mode",
+        service_data={"option": "Disarmed"},
+    )
+    assert disarm_option.code == "security_blocked"
+
+
+def test_script_call_checks_entity_ids_inside_service_data():
+    blocked = _decision(
+        domain="script",
+        service="announce_to_person",
+        service_data={"message": "Hello", "target": "lock.front_door"},
+    )
+    assert blocked.code == "security_blocked"
+    implied = _decision(domain="script", service="unlock_door")
+    assert implied.code == "security_blocked"
+    allowed = _decision(
+        domain="script",
+        service="announce_to_person",
+        service_data={"message": "Dinner is ready", "person": "person.sam", "room": "kitchen"},
+    )
+    assert allowed.allowed is True
+    assert allowed.entity_ids == ()

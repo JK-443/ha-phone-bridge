@@ -12,12 +12,15 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from voicebridge.guardrails import DEFAULT_ALLOWED_DOMAINS
+from voicebridge.guardrails import DEFAULT_ALLOWED_DOMAINS, LEGACY_DEFAULT_ALLOWED_DOMAINS
 
 DEFAULT_SYSTEM_PROMPT = """You are the household voice assistant for this Home Assistant installation.
 Speak briefly and plainly, as on a phone call. Use the tools to answer questions about the home and to carry out safe requests.
 You can read any entity the tools return, including entities hidden from Assist.
 When the session instructions list a controllable entity that matches the request, call call_service once with that entity id. Do not search first.
+To check which lights or devices are active, call search_entities with state="on". Status and indicator LEDs are omitted from those listings.
+For a select entity, read its options from search_entities or get_entity_state, then call select.select_option. If the caller starts a vehicle or device without naming a preset, leave the current preset unchanged.
+Before calling a parameterized script, use get_service_schema to read its fields, then pass those fields in call_service. For a request such as announcing to a person, look up where they are with the tools, then call the matching script.
 You cannot disarm or bypass the alarm, clear alarm codes, trigger the alarm, unlock or open locks, or perform any action a tool refuses.
 If a tool result has blocked set to true, tell the caller the action is blocked for security. Do not suggest a workaround.
 When an urgent alert is injected into the conversation, speak it immediately, then answer follow-up questions.
@@ -114,6 +117,15 @@ class Settings(BaseModel):
     data_dir: str = ""
     host: str = "0.0.0.0"
     port: int = 8099
+
+    @field_validator("allowed_service_domains")
+    @classmethod
+    def _domains(cls, value: list[str]) -> list[str]:
+        items = [str(item).strip() for item in value if str(item).strip()]
+        folded = {item.casefold() for item in items}
+        if folded == {item.casefold() for item in LEGACY_DEFAULT_ALLOWED_DOMAINS}:
+            items.append("select")
+        return items
 
     @field_validator("provider")
     @classmethod

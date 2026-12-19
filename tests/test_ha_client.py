@@ -35,6 +35,22 @@ async def test_client_uses_the_supervisor_api_and_bearer_token():
         if request.url.path.endswith("/services/light/turn_on"):
             assert json.loads(request.content)["entity_id"] == "light.kitchen"
             return httpx.Response(200, json=[{"entity_id": "light.kitchen", "state": "on"}])
+        if request.url.path.endswith("/services"):
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "domain": "script",
+                        "services": {
+                            "announce_to_person": {
+                                "name": "Announce to person",
+                                "description": "Speak a message in the person's current room.",
+                                "fields": {"message": {"required": True, "selector": {"text": {}}}},
+                            }
+                        },
+                    }
+                ],
+            )
         return httpx.Response(404)
 
     client = _client(handler)
@@ -50,6 +66,9 @@ async def test_client_uses_the_supervisor_api_and_bearer_token():
     assert "light.kitchen" in template
     changed = await client.call_service("light", "turn_on", {"entity_id": "light.kitchen"})
     assert changed[0]["state"] == "on"
+    services = await client.get_services()
+    assert services[0]["domain"] == "script"
+    assert "announce_to_person" in services[0]["services"]
 
 
 def test_parse_area_rows():
@@ -63,6 +82,9 @@ def test_custom_instructions_are_appended_after_the_builtin_prompt():
     assert text.startswith(DEFAULT_SYSTEM_PROMPT.rstrip())
     assert text.endswith("Prefer short answers.")
     assert "blocked for security" in text
+    assert 'state="on"' in DEFAULT_SYSTEM_PROMPT
+    assert "select.select_option" in DEFAULT_SYSTEM_PROMPT
+    assert "get_service_schema" in DEFAULT_SYSTEM_PROMPT
 
 
 def test_supervisor_token_wins_and_dev_url_is_the_fallback(monkeypatch):
