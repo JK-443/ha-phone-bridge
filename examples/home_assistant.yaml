@@ -1,0 +1,59 @@
+# Example Home Assistant configuration for HA Voice Bridge.
+#
+# Replace the placeholder entity ids and the +15551230000 number.
+# Put the same number in the add-on's Alert destinations (or Allowed callers).
+# Put the same secret in the add-on's Alert shared secret. Do not commit a real secret.
+
+# secrets.yaml
+# ha_voice_bridge_alert_secret: paste-the-add-on-alert-secret-here
+
+rest_command:
+  voice_bridge_alert:
+    url: "http://ha_voice_bridge:8099/api/alert"
+    method: POST
+    content_type: "application/json"
+    timeout: 20
+    headers:
+      X-Alert-Secret: !secret ha_voice_bridge_alert_secret
+    payload: >
+      {{ {
+        "to": to,
+        "title": title,
+        "message": message,
+        "context": context | default({})
+      } | tojson }}
+
+automation:
+  - id: voice_bridge_leak_alert
+    alias: Voice bridge leak alert
+    description: Call an allowlisted phone when a leak sensor opens.
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.REPLACE_ME_leak
+        to: "on"
+    actions:
+      - action: rest_command.voice_bridge_alert
+        data:
+          to: "+15551230000"
+          title: "Water leak"
+          message: "A leak sensor just opened. Ask which sensor if they want the details."
+          context:
+            entity_id: binary_sensor.REPLACE_ME_leak
+
+  - id: voice_bridge_alarm_triggered
+    alias: Voice bridge alarm triggered
+    description: Call when the alarm panel enters triggered. Do not fire this on disarm.
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: alarm_control_panel.REPLACE_ME
+        to: "triggered"
+    actions:
+      - action: rest_command.voice_bridge_alert
+        data:
+          to: "+15551230000"
+          title: "Alarm triggered"
+          message: "The alarm is triggered. Tell them the panel state and any open sensors the tools report."
+          context:
+            entity_id: alarm_control_panel.REPLACE_ME

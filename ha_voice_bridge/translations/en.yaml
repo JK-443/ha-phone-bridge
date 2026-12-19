@@ -1,0 +1,73 @@
+configuration:
+  provider:
+    name: Realtime provider
+    description: OpenAI passes Twilio μ-law through. Gemini transcodes phone audio to PCM.
+  openai_api_key:
+    name: OpenAI API key
+    description: Required when the provider is OpenAI. Stored only in this add-on configuration.
+  openai_model:
+    name: OpenAI model
+    description: Realtime model. The default is gpt-realtime-2.1-mini.
+  openai_voice:
+    name: OpenAI voice
+    description: Built-in Realtime voice, for example marin.
+  openai_transcription_model:
+    name: OpenAI input transcription model
+    description: Optional. Leave empty to skip caller-side transcription. Assistant audio still produces a transcript.
+  gemini_api_key:
+    name: Gemini API key
+    description: Required when the provider is Gemini.
+  gemini_model:
+    name: Gemini model
+    description: Live model. The default is gemini-live-1.
+  gemini_voice:
+    name: Gemini voice
+    description: Prebuilt voice name, for example Puck.
+  public_base_url:
+    name: Public base URL
+    description: HTTPS origin of the Cloudflare tunnel, with no path and no trailing slash. Twilio signs this URL.
+  twilio_account_sid:
+    name: Twilio account SID
+  twilio_auth_token:
+    name: Twilio auth token
+    description: Used to sign webhook checks and to place outbound alert calls.
+  twilio_from_number:
+    name: Twilio from number
+    description: E.164 number Twilio uses as caller ID for outbound alerts.
+  allowed_callers:
+    name: Allowed callers
+    description: E.164 numbers that may call in. Withheld and unknown callers are rejected. An empty list rejects every inbound call.
+  max_call_minutes:
+    name: Max minutes per call
+  daily_max_minutes:
+    name: Max minutes per day
+    description: Shared by browser sessions and phone calls. The day resets at midnight in the usage timezone.
+  usage_timezone:
+    name: Usage timezone
+    description: IANA timezone for the daily minute window. Default UTC.
+  alert_shared_secret:
+    name: Alert shared secret
+    description: Required header X-Alert-Secret for /api/alert when set. Leave empty only on a fully private network.
+  alert_allowlist:
+    name: Alert destinations
+    description: E.164 numbers /api/alert may dial. If empty, the inbound caller allowlist is used.
+  extra_blocked_services:
+    name: Extra blocked services
+    description: domain.service patterns, for example cover.open_cover. Alarm disarm and lock unlock stay blocked even if this list is empty.
+  extra_blocked_entities:
+    name: Extra blocked entities
+    description: Entity id globs, for example cover.garage*.
+  allowed_service_domains:
+    name: Allowed control domains
+    description: call_service only runs these domains, and still cannot disarm the alarm or unlock a lock.
+  system_prompt:
+    name: Extra instructions
+    description: Optional text appended after the built-in safety instructions. Do not put secrets here.
+  log_calls:
+    name: Write call audit log
+    description: Append call metadata, including phone numbers, to /data/call_audit.jsonl.
+  web_shared_secret:
+    name: Browser voice key
+    description: Optional. When set, open the panel with ?key=THIS value. Leave empty to rely on Home Assistant ingress login.
+  log_level:
+    name: Log level
