@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <base href="__BASE__">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101614">
+  <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Voice">
+  <title>Voice</title>
+  <link rel="manifest" href="static/manifest.webmanifest">
+  <link rel="icon" href="static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="static/styles.css">
+</head>
+<body>
+  <main class="panel">
+    <header class="top">
+      <div>
+        <p class="eyebrow">Home Assistant</p>
+        <h1>Voice</h1>
+      </div>
+      <p id="provider" class="badge" aria-label="Active voice provider"><span id="provider-name">…</span><span id="provider-model"></span></p>
+    </header>
+
+    <section class="stage" aria-live="polite">
+      <div id="led" class="led idle" aria-hidden="true"></div>
+      <p id="status" class="status">Ready</p>
+      <button id="talk" class="talk" type="button" aria-pressed="false">
+        <span id="talk-label">Tap to talk</span>
+      </button>
+      <div class="row">
+        <button id="mute" class="quiet" type="button" aria-pressed="false" disabled>Mute</button>
+      </div>
+      <p id="error" class="error" role="alert"></p>
+    </section>
+
+    <details class="transcript">
+      <summary>Transcript</summary>
+      <div id="lines" class="lines" aria-live="polite"></div>
+    </details>
+    <p class="fine">Full duplex. Speak to interrupt. Minute caps apply.</p>
+  </main>
+  <script src="static/app.js"></script>
+</body>
+</html>

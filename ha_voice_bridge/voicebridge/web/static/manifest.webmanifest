@@ -1,0 +1,18 @@
+{
+  "name": "HA Voice Bridge",
+  "short_name": "Voice",
+  "description": "Talk to this Home Assistant installation.",
+  "start_url": "../",
+  "scope": "../",
+  "display": "standalone",
+  "background_color": "#101614",
+  "theme_color": "#101614",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

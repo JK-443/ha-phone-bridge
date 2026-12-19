@@ -1,0 +1,83 @@
+name: HA Voice Bridge
+version: "1.0.0"
+slug: ha_voice_bridge
+description: Full-duplex household voice for Home Assistant, from the browser and from Twilio calls.
+arch:
+  - amd64
+  - aarch64
+init: false
+startup: application
+boot: auto
+homeassistant_api: true
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:phone-in-talk
+panel_title: Voice
+ports:
+  "8099/tcp": 8099
+ports_description:
+  "8099/tcp": Voice page, Twilio webhooks, and the internal alert API. Do not forward this port to the internet.
+options:
+  provider: openai
+  openai_api_key: ""
+  openai_model: gpt-realtime-2.1-mini
+  openai_voice: marin
+  openai_transcription_model: ""
+  gemini_api_key: ""
+  gemini_model: gemini-live-1
+  gemini_voice: Puck
+  public_base_url: ""
+  twilio_account_sid: ""
+  twilio_auth_token: ""
+  twilio_from_number: ""
+  allowed_callers: []
+  max_call_minutes: 10
+  daily_max_minutes: 30
+  usage_timezone: UTC
+  alert_shared_secret: ""
+  alert_allowlist: []
+  extra_blocked_services: []
+  extra_blocked_entities: []
+  allowed_service_domains:
+    - light
+    - switch
+    - scene
+    - climate
+    - media_player
+    - input_boolean
+    - script
+  system_prompt: ""
+  log_calls: true
+  web_shared_secret: ""
+  log_level: info
+schema:
+  provider: list(openai|gemini)
+  openai_api_key: password
+  openai_model: str
+  openai_voice: str
+  openai_transcription_model: str?
+  gemini_api_key: password
+  gemini_model: str
+  gemini_voice: str
+  public_base_url: str?
+  twilio_account_sid: str?
+  twilio_auth_token: password
+  twilio_from_number: str?
+  allowed_callers:
+    - str
+  max_call_minutes: int(1,120)
+  daily_max_minutes: int(1,1440)
+  usage_timezone: str
+  alert_shared_secret: password
+  alert_allowlist:
+    - str
+  extra_blocked_services:
+    - str
+  extra_blocked_entities:
+    - str
+  allowed_service_domains:
+    - str
+  system_prompt: str?
+  log_calls: bool
+  web_shared_secret: password
+  log_level: list(debug|info|warning|error)
