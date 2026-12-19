@@ -10,7 +10,6 @@ import re
 import secrets
 import time
 from dataclasses import dataclass
-from urllib.parse import quote
 
 # Twilio sends this E.164 value for a withheld caller id. It is a real-looking
 # number (Lesotho numbering) so it must be rejected explicitly.
@@ -183,7 +182,13 @@ def connect_stream_twiml(ws_url: str, token: str, alert_id: str | None = None) -
     )
 
 
-def media_ws_url(public_base_url: str, token: str) -> str:
+def media_ws_url(public_base_url: str) -> str:
+    """WebSocket URL for <Stream>, with no query string.
+
+    Twilio strips query strings from the Stream URL and reports handshake
+    error 31920 when the upgrade is rejected. The stream token is carried
+    in <Parameter name="token"> and checked from the start event.
+    """
     base = public_base_url.rstrip("/")
     if base.startswith("https://"):
         ws_base = "wss://" + base[len("https://") :]
@@ -191,7 +196,7 @@ def media_ws_url(public_base_url: str, token: str) -> str:
         ws_base = "ws://" + base[len("http://") :]
     else:
         ws_base = base
-    return f"{ws_base}/twilio/media?token={quote(token, safe='')}"
+    return f"{ws_base}/twilio/media"
 
 
 def signed_webhook_url(public_base_url: str, path: str, query: str) -> str:

@@ -44,9 +44,9 @@ You need a Twilio account, a voice-capable number, and a public HTTPS hostname t
 1. Set **Public base URL** to that origin with no path and no trailing slash, for example `https://voice.example.com`. Twilio signatures are checked against this URL, not against the internal Host header. If this does not match the URL Twilio requested, every call is rejected.
 2. Set the Twilio account SID, auth token, and **Twilio from number** (E.164). The from number is the caller ID for outbound alerts.
 3. Set **Allowed callers** to the E.164 numbers that may call the house. An empty list rejects every inbound call. Withheld, anonymous, missing, and Twilio's anonymous caller id `+266696687` are rejected with `<Reject reason="rejected"/>` before any realtime session starts.
-4. In the Twilio console, on the phone number, set **A call comes in** to **Webhook**, **HTTP POST**, `https://voice.example.com/twilio/voice`. You do not configure the media-stream URL in Twilio. The webhook returns `<Connect><Stream>` pointing at `wss://voice.example.com/twilio/media`.
+4. In the Twilio console, on the phone number, set **A call comes in** to **Webhook**, **HTTP POST**, `https://voice.example.com/twilio/voice`. You do not configure the media-stream URL in Twilio. The webhook returns `<Connect><Stream url="wss://voice.example.com/twilio/media">` with no query string. Twilio strips query parameters from `<Stream url>` and reports handshake error 31920 when the upgrade is rejected. The stream token travels in `<Parameter name="token">`.
 
-The media WebSocket accepts only a stream token this process just issued, signed with the Twilio auth token. A copied or expired token is closed before a provider session starts.
+The media WebSocket accepts the upgrade, then waits briefly for Twilio's `start` event. The call continues only when `start.customParameters.token` is a stream token this process just issued and signed with the Twilio auth token. A `token` query parameter, when a client sends one, is checked the same way and must match the start-event token if both are present. A missing, copied, mismatched, or expired token is closed with `1008` before a provider session starts.
 
 ## Cloudflare Tunnel
 
