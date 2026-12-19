@@ -13,6 +13,7 @@ class BrowserSink:
         self.ws = websocket
         self.provider = provider
         self.model = model
+        self._hold_audio = False
 
     async def started(self, meta: dict) -> None:
         await self.ws.send_json(
@@ -27,11 +28,16 @@ class BrowserSink:
         )
 
     async def audio(self, payload: bytes) -> None:
-        if payload:
-            await self.ws.send_bytes(payload)
+        if self._hold_audio or not payload:
+            return
+        await self.ws.send_bytes(payload)
 
     async def barge_in(self) -> None:
+        self._hold_audio = True
         await self.ws.send_json({"type": "barge_in"})
+
+    async def resume_audio(self) -> None:
+        self._hold_audio = False
 
     async def transcript(self, role: str, text: str, final: bool) -> None:
         await self.ws.send_json({"type": "transcript", "role": role, "text": text, "final": final})
@@ -58,12 +64,13 @@ class TwilioMediaSink:
         self.stream_sid = stream_sid
         self.call_sid = call_sid
         self._hangup = hangup
+        self._hold_audio = False
 
     async def started(self, meta: dict) -> None:
         return None
 
     async def audio(self, payload: bytes) -> None:
-        if not payload or not self.stream_sid:
+        if self._hold_audio or not payload or not self.stream_sid:
             return
         await self.ws.send_json(
             {
@@ -74,9 +81,15 @@ class TwilioMediaSink:
         )
 
     async def barge_in(self) -> None:
+        # Hold before the clear so a chunk already queued behind this await
+        # cannot start playback again after Twilio empties its buffer.
+        self._hold_audio = True
         if not self.stream_sid:
             return
         await self.ws.send_json({"event": "clear", "streamSid": self.stream_sid})
+
+    async def resume_audio(self) -> None:
+        self._hold_audio = False
 
     async def transcript(self, role: str, text: str, final: bool) -> None:
         return None

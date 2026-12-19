@@ -62,8 +62,8 @@ class HAClient:
             detail = (response.text or response.reason_phrase or "request failed")[:300]
             raise HAError(response.status_code, detail)
 
-    async def get_states(self) -> list[dict]:
-        response = await self._request("GET", "/states")
+    async def get_states(self, *, timeout: float = 15) -> list[dict]:
+        response = await self._request("GET", "/states", timeout=timeout)
         self._raise_for_status(response)
         payload = response.json()
         if not isinstance(payload, list):
@@ -100,8 +100,8 @@ class HAClient:
             return [item for item in payload if isinstance(item, dict)]
         return []
 
-    async def render_template(self, template: str) -> str:
-        response = await self._request("POST", "/template", json={"template": template})
+    async def render_template(self, template: str, *, timeout: float = 15) -> str:
+        response = await self._request("POST", "/template", json={"template": template}, timeout=timeout)
         self._raise_for_status(response)
         content_type = response.headers.get("content-type", "")
         if "json" in content_type:

@@ -1,5 +1,5 @@
 name: HA Phone Bridge
-version: "1.0.5"
+version: "1.0.6"
 slug: ha_voice_bridge
 description: Full-duplex household voice for Home Assistant, from the browser and from Twilio calls.
 arch:
@@ -23,6 +23,8 @@ options:
   openai_model: gpt-realtime-2.1-mini
   openai_voice: marin
   openai_transcription_model: ""
+  openai_vad_eagerness: auto
+  openai_noise_reduction: near_field
   gemini_api_key: ""
   gemini_model: gemini-live-1
   gemini_voice: Puck
@@ -48,6 +50,7 @@ options:
     - script
   system_prompt: ""
   log_calls: true
+  log_transcripts: false
   web_shared_secret: ""
   log_level: info
 schema:
@@ -56,6 +59,8 @@ schema:
   openai_model: str
   openai_voice: str
   openai_transcription_model: str?
+  openai_vad_eagerness: list(auto|low|medium|high)
+  openai_noise_reduction: list(near_field|far_field|off)
   gemini_api_key: password
   gemini_model: str
   gemini_voice: str
@@ -79,5 +84,6 @@ schema:
     - str
   system_prompt: str?
   log_calls: bool
+  log_transcripts: bool
   web_shared_secret: password
   log_level: list(debug|info|warning|error)

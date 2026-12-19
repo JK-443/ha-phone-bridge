@@ -22,9 +22,9 @@ from voicebridge.config import Settings, load_settings, resolve_ha_api
 from voicebridge.ha_client import HAClient
 from voicebridge.net import is_direct_internal
 from voicebridge.providers import build_provider
-from voicebridge.session import SessionRunner
+from voicebridge.session import SessionRunner, detail_logging_enabled
 from voicebridge.sinks import BrowserSink, TwilioMediaSink
-from voicebridge.tools import execute_tool
+from voicebridge.tools import execute_tool, instructions_with_entities
 from voicebridge.twilio_api import complete_call, place_outbound_call
 from voicebridge.twilio_security import (
     AlertStore,
@@ -178,11 +178,12 @@ async def _conduct(
     reservation,
 ) -> str:
     settings = state.settings
-    provider = state.provider_factory(
-        settings,
-        surface,
+    instructions = await instructions_with_entities(
         _session_instructions(settings, direction),
+        state.ha,
+        settings,
     )
+    provider = state.provider_factory(settings, surface, instructions)
     runner = SessionRunner(
         provider=provider,
         codec=SurfaceCodec(settings.provider, surface),
@@ -190,6 +191,10 @@ async def _conduct(
         tools=lambda name, arguments: execute_tool(name, arguments, state.ha, settings),
         budget_seconds=reservation.seconds,
         alert_text=alert_speech(alert) if alert is not None else None,
+        detail_logging=detail_logging_enabled(
+            log_transcripts=settings.log_transcripts,
+            log_level=settings.log_level,
+        ),
     )
     state._live_seq += 1
     live_id = state._live_seq
@@ -493,17 +498,22 @@ def _register_routes(app: FastAPI) -> None:
         original_factory = state.provider_factory
 
         async def run():
-            provider = original_factory(
-                settings,
-                "browser",
+            instructions = await instructions_with_entities(
                 _session_instructions(settings, "browser"),
+                state.ha,
+                settings,
             )
+            provider = original_factory(settings, "browser", instructions)
             runner = SessionRunner(
                 provider=provider,
                 codec=SurfaceCodec(settings.provider, "browser"),
                 sink=sink,
                 tools=lambda name, arguments: execute_tool(name, arguments, state.ha, settings),
                 budget_seconds=reservation.seconds,
+                detail_logging=detail_logging_enabled(
+                    log_transcripts=settings.log_transcripts,
+                    log_level=settings.log_level,
+                ),
             )
             runner_holder["runner"] = runner
             state._live_seq += 1

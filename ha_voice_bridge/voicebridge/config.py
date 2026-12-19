@@ -17,6 +17,7 @@ from voicebridge.guardrails import DEFAULT_ALLOWED_DOMAINS
 DEFAULT_SYSTEM_PROMPT = """You are the household voice assistant for this Home Assistant installation.
 Speak briefly and plainly, as on a phone call. Use the tools to answer questions about the home and to carry out safe requests.
 You can read any entity the tools return, including entities hidden from Assist.
+When the session instructions list a controllable entity that matches the request, call call_service once with that entity id. Do not search first.
 You cannot disarm or bypass the alarm, clear alarm codes, trigger the alarm, unlock or open locks, or perform any action a tool refuses.
 If a tool result has blocked set to true, tell the caller the action is blocked for security. Do not suggest a workaround.
 When an urgent alert is injected into the conversation, speak it immediately, then answer follow-up questions.
@@ -24,7 +25,7 @@ Do not say an action succeeded unless a tool result says it succeeded.
 Do not recite API keys, tokens, or alarm codes.
 """
 
-_BOOL_KEYS = {"log_calls"}
+_BOOL_KEYS = {"log_calls", "log_transcripts"}
 _INT_KEYS = {"max_call_minutes", "daily_max_minutes", "port"}
 _LIST_KEYS = {
     "allowed_callers",
@@ -39,6 +40,8 @@ _ENV_KEYS = {
     "OPENAI_MODEL": "openai_model",
     "OPENAI_VOICE": "openai_voice",
     "OPENAI_TRANSCRIPTION_MODEL": "openai_transcription_model",
+    "OPENAI_VAD_EAGERNESS": "openai_vad_eagerness",
+    "OPENAI_NOISE_REDUCTION": "openai_noise_reduction",
     "OPENAI_BASE_URL": "openai_base_url",
     "GEMINI_API_KEY": "gemini_api_key",
     "GEMINI_MODEL": "gemini_model",
@@ -59,6 +62,7 @@ _ENV_KEYS = {
     "ALLOWED_SERVICE_DOMAINS": "allowed_service_domains",
     "SYSTEM_PROMPT": "system_prompt",
     "LOG_CALLS": "log_calls",
+    "LOG_TRANSCRIPTS": "log_transcripts",
     "WEB_SHARED_SECRET": "web_shared_secret",
     "LOG_LEVEL": "log_level",
     "HA_URL": "ha_url",
@@ -77,6 +81,8 @@ class Settings(BaseModel):
     openai_model: str = "gpt-realtime-2.1-mini"
     openai_voice: str = "marin"
     openai_transcription_model: str = ""
+    openai_vad_eagerness: str = "auto"
+    openai_noise_reduction: str = "near_field"
     openai_base_url: str = "wss://api.openai.com/v1/realtime"
     gemini_api_key: str = Field(default="", repr=False)
     gemini_model: str = "gemini-live-1"
@@ -100,6 +106,7 @@ class Settings(BaseModel):
     allowed_service_domains: list[str] = Field(default_factory=lambda: list(DEFAULT_ALLOWED_DOMAINS))
     system_prompt: str = ""
     log_calls: bool = True
+    log_transcripts: bool = False
     web_shared_secret: str = Field(default="", repr=False)
     log_level: str = "info"
     ha_url: str = ""
@@ -129,11 +136,40 @@ class Settings(BaseModel):
             return "info"
         return name
 
+    @field_validator("openai_vad_eagerness")
+    @classmethod
+    def _eagerness(cls, value: str) -> str:
+        name = (value or "auto").strip().lower()
+        if name not in {"auto", "low", "medium", "high"}:
+            return "auto"
+        return name
+
+    @field_validator("openai_noise_reduction")
+    @classmethod
+    def _noise(cls, value: str) -> str:
+        name = (value or "near_field").strip().lower()
+        if name not in {"near_field", "far_field", "off"}:
+            return "near_field"
+        return name
+
     def resolved_prompt(self) -> str:
         extra = (self.system_prompt or "").strip()
         if not extra:
             return DEFAULT_SYSTEM_PROMPT
         return f"{DEFAULT_SYSTEM_PROMPT.rstrip()}\n\n{extra}"
+
+    def resolved_transcription_model(self) -> str:
+        """Caller-side transcription model.
+
+        An empty model skips transcription. When call transcripts are logged and
+        the field is empty, use a small model so the caller's words are logged too.
+        """
+        chosen = (self.openai_transcription_model or "").strip()
+        if chosen:
+            return chosen
+        if self.log_transcripts:
+            return "gpt-4o-mini-transcribe"
+        return ""
 
     def active_model(self) -> str:
         if self.provider == "gemini":

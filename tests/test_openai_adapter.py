@@ -12,6 +12,7 @@ from voicebridge.providers.openai_realtime import (
     build_openai_session_update,
     parse_openai_message,
 )
+from voicebridge.session import detail_logging_enabled
 from voicebridge.tools import TOOL_SPECS
 
 
@@ -67,7 +68,13 @@ def test_twilio_session_update_uses_pcmu_without_a_rate():
     assert session["audio"]["output"]["format"] == {"type": "audio/pcmu"}
     assert "rate" not in session["audio"]["input"]["format"]
     assert "rate" not in session["audio"]["output"]["format"]
-    assert session["audio"]["input"]["turn_detection"]["type"] == "server_vad"
+    assert session["audio"]["input"]["turn_detection"] == {
+        "type": "semantic_vad",
+        "eagerness": "auto",
+        "create_response": True,
+        "interrupt_response": True,
+    }
+    assert session["audio"]["input"]["noise_reduction"] == {"type": "near_field"}
     assert session["audio"]["output"]["voice"] == "marin"
     names = {tool["name"] for tool in session["tools"]}
     assert names == {
@@ -94,6 +101,8 @@ def test_browser_session_update_uses_24k_pcm():
     assert audio["input"]["format"] == {"type": "audio/pcm", "rate": 24000}
     assert audio["output"]["format"] == {"type": "audio/pcm", "rate": 24000}
     assert audio["input"]["transcription"]["model"] == "gpt-4o-mini-transcribe"
+    assert audio["input"]["turn_detection"]["type"] == "semantic_vad"
+    assert audio["input"]["noise_reduction"] == {"type": "near_field"}
 
 
 def test_parse_audio_transcript_speech_and_tool_call():
@@ -201,3 +210,55 @@ async def test_duplicate_tool_call_ids_are_emitted_once():
     assert len(tool_events) == 1
     assert tool_events[0].tool_call.name == "get_summary"
     await session.close()
+
+
+def test_semantic_vad_eagerness_and_noise_reduction_are_configurable():
+    low = build_openai_session_update(
+        model="gpt-realtime-2.1-mini",
+        voice="marin",
+        instructions="Be brief.",
+        tools=TOOL_SPECS,
+        surface="twilio",
+        vad_eagerness="low",
+        noise_reduction="far_field",
+    )
+    audio = low["session"]["audio"]["input"]
+    assert audio["turn_detection"]["type"] == "semantic_vad"
+    assert audio["turn_detection"]["eagerness"] == "low"
+    assert audio["turn_detection"]["interrupt_response"] is True
+    assert audio["noise_reduction"] == {"type": "far_field"}
+    off = build_openai_session_update(
+        model="gpt-realtime-2.1-mini",
+        voice="marin",
+        instructions="Be brief.",
+        tools=[],
+        surface="browser",
+        vad_eagerness="nope",
+        noise_reduction="off",
+    )
+    assert off["session"]["audio"]["input"]["turn_detection"]["eagerness"] == "auto"
+    assert off["session"]["audio"]["input"]["noise_reduction"] is None
+
+
+def test_log_transcripts_defaults_the_transcription_model():
+    assert Settings(log_transcripts=False).resolved_transcription_model() == ""
+    assert Settings(log_transcripts=True).resolved_transcription_model() == "gpt-4o-mini-transcribe"
+    explicit = Settings(log_transcripts=True, openai_transcription_model="gpt-4o-transcribe")
+    assert explicit.resolved_transcription_model() == "gpt-4o-transcribe"
+    assert Settings(openai_vad_eagerness="nope").openai_vad_eagerness == "auto"
+    assert Settings(openai_noise_reduction="").openai_noise_reduction == "near_field"
+    assert detail_logging_enabled(log_transcripts=False, log_level="info") is False
+    assert detail_logging_enabled(log_transcripts=True, log_level="warning") is True
+    assert detail_logging_enabled(log_transcripts=False, log_level="debug") is True
+    session = OpenAIRealtimeSession(
+        _settings(log_transcripts=True, openai_vad_eagerness="low"),
+        "twilio",
+        "Be brief.",
+        TOOL_SPECS,
+    )
+    opening = session.opening_message()
+    audio = opening["session"]["audio"]["input"]
+    assert audio["transcription"]["model"] == "gpt-4o-mini-transcribe"
+    assert audio["turn_detection"]["eagerness"] == "low"
+    assert audio["noise_reduction"] == {"type": "near_field"}
+    assert "semantic_vad" == audio["turn_detection"]["type"]

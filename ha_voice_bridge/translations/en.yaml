@@ -13,7 +13,13 @@ configuration:
     description: Built-in Realtime voice, for example marin.
   openai_transcription_model:
     name: OpenAI input transcription model
-    description: Optional. Leave empty to skip caller-side transcription. Assistant audio still produces a transcript.
+    description: Optional. Leave empty to skip caller-side transcription, unless Log call transcripts is on, which then uses gpt-4o-mini-transcribe. Assistant audio still produces a transcript.
+  openai_vad_eagerness:
+    name: OpenAI turn eagerness
+    description: Semantic turn detection. auto is balanced. low waits longer before speaking, which can stop the assistant talking over a phone caller. high answers sooner.
+  openai_noise_reduction:
+    name: OpenAI noise reduction
+    description: near_field for a phone or close microphone. far_field for a room microphone. off disables it.
   gemini_api_key:
     name: Gemini API key
     description: Required when the provider is Gemini.
@@ -66,6 +72,9 @@ configuration:
   log_calls:
     name: Write call audit log
     description: Append call metadata, including phone numbers, to /data/call_audit.jsonl.
+  log_transcripts:
+    name: Log call transcripts
+    description: Write final transcripts and tool calls to the add-on log. Secrets are redacted. Leave off for privacy. Debug log level also enables this.
   web_shared_secret:
     name: Browser voice key
     description: Optional. When set, open the panel with ?key=THIS value. Leave empty to rely on Home Assistant ingress login.

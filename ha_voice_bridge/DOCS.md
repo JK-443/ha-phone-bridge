@@ -23,7 +23,9 @@ Set **Realtime provider** to `openai` or `gemini`.
 | Phone audio | 8 kHz G.711 μ-law passed through (`audio/pcmu`, no rate field) | 8 kHz μ-law converted to 16 kHz PCM in, 24 kHz PCM converted back to 8 kHz μ-law out |
 | Browser audio | 16 kHz PCM captured in the page, resampled to 24 kHz PCM | 16 kHz PCM in, 24 kHz PCM played in the page |
 
-Paste only the key for the provider you selected. Leave the other key empty. Optional **OpenAI input transcription model** fills in the caller's side of the transcript. Leave it empty to skip that. The assistant transcript still appears.
+Paste only the key for the provider you selected. Leave the other key empty. Optional **OpenAI input transcription model** fills in the caller's side of the transcript. Leave it empty to skip that, unless **Log call transcripts** is on, which then uses `gpt-4o-mini-transcribe` so the caller's words are logged too. The assistant transcript still appears either way.
+
+OpenAI turn-taking uses semantic voice activity detection instead of silence detection. **OpenAI turn eagerness** defaults to `auto` (the same as `medium`). Set it to `low` if the assistant still starts talking during a pause on the phone; `low` waits longer, `high` answers sooner. **OpenAI noise reduction** defaults to `near_field`, which is the right profile for a handset. Use `far_field` for a room microphone, or `off` to disable it. When the caller speaks over the assistant, the bridge sends Twilio `{"event": "clear", "streamSid": ...}` immediately and drops audio already queued for that reply.
 
 Changing the provider takes effect on the next call. Restart the add-on after you save options.
 
@@ -146,9 +148,11 @@ automation:
 
 ## What the assistant can do
 
+At the start of a call the bridge loads states and areas once and appends a compact list of controllable entities (grouped by area, `entity_id (Friendly Name) [state]`) to the session instructions. The model can then call `call_service` directly. That snapshot is reused for about 12 seconds by later searches and the household summary, then refreshed. Alarm panels, locks, entities whose names are permanently blocked (disarm, unlock, and the same family), and anything in **Extra blocked entities** are not put in that list.
+
 Read tools see every entity the Core REST API returns, including entities hidden from Assist:
 
-- `search_entities` by name, domain, or area
+- `search_entities` matches words across the entity id, friendly name, and area. Underscores, punctuation, and simple plurals are ignored, so "living room light" finds `light.living_room_main_lights` in the Living Room area. Unavailable entities do not rank above ones that are on or off.
 - `get_entity_state`
 - `get_entity_history` (1 to 168 hours)
 - `list_areas`
@@ -181,6 +185,8 @@ A script that unlocks a door or disarms an alarm under an innocuous entity id is
 
 `/api/status` reports the provider, model, active sessions, daily minutes used, and the last call with the phone number masked (`+***` and the last four digits). The optional audit log `/data/call_audit.jsonl` stores the full number. Turn **Write call audit log** off to stop writing it. Usage totals live in `/data/usage.json`. In-memory reservations keep overlapping calls from spending the same minutes twice. A reservation is not written to disk, so a crash cannot pin the day's budget.
 
+**Log call transcripts** is off by default. Turn it on to write final caller and assistant lines, plus each tool name, its arguments, and a short ok/error/count result, to the add-on log at info level. API keys, tokens, passwords, and fields named like a code or secret are redacted. Setting **Log level** to `debug` logs the same lines even when the option is off. The lines are not written to the call audit file.
+
 ## Local development
 
 Outside HAOS, from the repository root:
@@ -210,3 +216,6 @@ pytest
 - `/api/alert` returns 403 from an automation: the request is not a direct private connection, a proxy header is being added, or the destination is not allowlisted. Call `http://ha_voice_bridge:8099/api/alert` from Home Assistant, not through the public hostname.
 - `/api/alert` returns 401: `X-Alert-Secret` does not match.
 - The Phone Bridge panel loads without styles: the ingress base path was missing. Reload the panel. The page sets `<base href>` from `X-Ingress-Path`.
+- The assistant talks over the caller: semantic turn detection and the Twilio clear event stop playback when the caller speaks. Set **OpenAI turn eagerness** to `low` if it still cuts in during pauses.
+- A named light is not controlled: the preloaded list and word search match the friendly name and area, including plurals such as "lights". The entity's domain has to be in **Allowed control domains**.
+- The add-on log has no transcript: turn on **Log call transcripts**. Caller text also needs a transcription model; an empty model uses `gpt-4o-mini-transcribe` when that option is on.
