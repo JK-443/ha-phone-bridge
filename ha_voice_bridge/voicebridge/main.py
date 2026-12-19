@@ -17,6 +17,19 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Res
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from voicebridge.amd import (
+    ACTION_HANGUP,
+    PHASE_HUNG_UP,
+    PHASE_HUMAN,
+    PHASE_LEFT_MESSAGE,
+    PHASE_SUPPRESSED,
+    AmdTracker,
+    amd_action_label,
+    classify_answered_by,
+    normalize_answered_by,
+    safe_call_sid,
+    voicemail_speech,
+)
 from voicebridge.audio import SurfaceCodec
 from voicebridge.callers import (
     name_from_ha_headers,
@@ -30,16 +43,18 @@ from voicebridge.providers import build_provider
 from voicebridge.session import SessionRunner, detail_logging_enabled
 from voicebridge.sinks import BrowserSink, TwilioMediaSink
 from voicebridge.tools import execute_tool, instructions_with_entities
-from voicebridge.twilio_api import complete_call, place_outbound_call
+from voicebridge.twilio_api import complete_call, place_outbound_call, update_call_twiml
 from voicebridge.twilio_security import (
     AlertStore,
     IssuedTokens,
     alert_speech,
     caller_allowed,
     connect_stream_twiml,
+    hangup_twiml,
     issue_stream_token,
     media_ws_url,
     normalize_e164,
+    pause_twiml,
     reject_twiml,
     say_hangup_twiml,
     signed_webhook_url,
@@ -98,6 +113,7 @@ class BridgeState:
         )
         self.tokens = IssuedTokens()
         self.alerts = AlertStore()
+        self.amd = AmdTracker()
         self.http = twilio_http or httpx.AsyncClient(timeout=20)
         if ha_client is not None:
             self.ha = ha_client
@@ -106,7 +122,25 @@ class BridgeState:
             self.ha = HAClient(api_base, token)
         self.provider_factory = provider_factory or build_provider
         self.live: dict[int, dict] = {}
+        self.twilio_sessions: dict[str, dict] = {}
         self._live_seq = 0
+
+    def register_twilio_session(self, call_sid: str, runner: SessionRunner, sink) -> None:
+        sid = safe_call_sid(call_sid)
+        if sid is None:
+            return
+        self.twilio_sessions[sid] = {"runner": runner, "sink": sink}
+
+    def unregister_twilio_session(self, call_sid: str) -> None:
+        sid = safe_call_sid(call_sid)
+        if sid is not None:
+            self.twilio_sessions.pop(sid, None)
+
+    def twilio_session(self, call_sid: str | None) -> dict | None:
+        sid = safe_call_sid(call_sid)
+        if sid is None:
+            return None
+        return self.twilio_sessions.get(sid)
 
 
 def create_app(
@@ -175,6 +209,7 @@ async def _conduct(
     inbound,
     reservation,
     caller_name: str | None = None,
+    call_sid: str | None = None,
 ) -> str:
     settings = state.settings
     resolved_name = caller_name if caller_name is not None else resolve_phone_caller_name(peer, settings)
@@ -207,6 +242,14 @@ async def _conduct(
         "provider": settings.provider,
         "started_at": started_at,
     }
+    if call_sid:
+        state.register_twilio_session(call_sid, runner, sink)
+        phase = state.amd.phase(call_sid)
+        if phase in {PHASE_SUPPRESSED, PHASE_LEFT_MESSAGE, PHASE_HUNG_UP}:
+            if hasattr(sink, "complete_on_close"):
+                sink.complete_on_close = False
+            await runner.suppress_for_voicemail()
+            runner.request_stop("voicemail")
     started = time.monotonic()
     outcome = "error"
     try:
@@ -221,6 +264,8 @@ async def _conduct(
             await sink.hangup()
         except Exception:
             logger.warning("hangup failed")
+        if call_sid:
+            state.unregister_twilio_session(call_sid)
         state.live.pop(live_id, None)
         state.ledger.commit(
             reservation,
@@ -320,11 +365,13 @@ def _register_routes(app: FastAPI) -> None:
                 to=destination,
                 voice_url=voice_url,
                 time_limit=time_limit,
+                alert_id=pending.id,
             )
         except Exception:
             state.alerts.discard(pending.id)
             logger.warning("outbound alert call failed")
             raise HTTPException(status_code=502, detail="outbound call failed")
+        state.amd.remember_outbound(str(call.get("sid") or ""), pending.id)
         return JSONResponse(
             {
                 "ok": True,
@@ -367,6 +414,29 @@ def _register_routes(app: FastAPI) -> None:
         if not state.ledger.has_budget():
             return Response(say_hangup_twiml(_DAILY_LIMIT_MESSAGE), media_type="text/xml")
 
+        call_sid = safe_call_sid(params.get("CallSid"))
+        if call_sid and alert is not None:
+            state.amd.remember_outbound(call_sid, alert.id)
+        answered_by = params.get("AnsweredBy", "")
+        if (
+            alert is not None
+            and settings.outbound_voicemail_detection
+            and classify_answered_by(answered_by)
+        ):
+            xml = await _handle_amd(
+                state,
+                call_sid=call_sid or "",
+                answered_by=answered_by,
+                alert_id=alert.id,
+                sync_voice=True,
+            )
+            if xml is not None:
+                return Response(xml, media_type="text/xml")
+        if call_sid:
+            held = _amd_voice_twiml(state, call_sid, alert)
+            if held is not None:
+                return Response(held, media_type="text/xml")
+
         token = issue_stream_token(
             settings.twilio_auth_token,
             subject=peer,
@@ -378,6 +448,36 @@ def _register_routes(app: FastAPI) -> None:
         ws_url = media_ws_url(settings.public_base_url)
         xml = connect_stream_twiml(ws_url, token, token_alert)
         return Response(xml, media_type="text/xml")
+
+    @app.post("/twilio/amd")
+    async def twilio_amd(request: Request):
+        state = _state(app)
+        settings = state.settings
+        if not settings.public_base_url or not settings.twilio_auth_token:
+            return PlainTextResponse("telephony is not configured", status_code=403)
+        form = await request.form()
+        params = {str(key): str(value) for key, value in form.multi_items()}
+        url = signed_webhook_url(settings.public_base_url, request.url.path, request.url.query)
+        signature = request.headers.get("x-twilio-signature")
+        if not validate_twilio_signature(settings.twilio_auth_token, url, params, signature):
+            return PlainTextResponse("invalid signature", status_code=403)
+        if not settings.outbound_voicemail_detection:
+            return PlainTextResponse("ok")
+        account_sid = str(params.get("AccountSid") or "")
+        if settings.twilio_account_sid and account_sid and account_sid != settings.twilio_account_sid:
+            return PlainTextResponse("invalid account", status_code=403)
+        call_sid = safe_call_sid(params.get("CallSid"))
+        if call_sid is None:
+            return PlainTextResponse("missing call", status_code=400)
+        alert_id = request.query_params.get("alert_id", "") or state.amd.alert_id_for(call_sid)
+        await _handle_amd(
+            state,
+            call_sid=call_sid,
+            answered_by=params.get("AnsweredBy", ""),
+            alert_id=alert_id,
+            sync_voice=False,
+        )
+        return PlainTextResponse("ok")
 
     @app.websocket("/twilio/media")
     async def twilio_media(websocket: WebSocket):
@@ -443,11 +543,12 @@ def _register_routes(app: FastAPI) -> None:
                     logger.warning("unable to complete call after cap")
                 await _close_media(websocket, 1008)
                 return
+            call_sid = str(start.get("callSid") or "")
             sink = TwilioMediaSink(
                 websocket,
                 stream_sid=str(start.get("streamSid") or ""),
-                call_sid=str(start.get("callSid") or ""),
-                hangup=lambda call_sid: complete_call(settings, state.http, call_sid),
+                call_sid=call_sid,
+                hangup=lambda sid: complete_call(settings, state.http, sid),
             )
             try:
                 await _conduct(
@@ -459,6 +560,7 @@ def _register_routes(app: FastAPI) -> None:
                     sink=sink,
                     inbound=_twilio_frames(websocket),
                     reservation=reservation,
+                    call_sid=call_sid,
                 )
             finally:
                 state.tokens.revoke(token)
@@ -559,6 +661,166 @@ def _register_routes(app: FastAPI) -> None:
                 )
 
         await run()
+
+
+def _alert_for_amd(state: BridgeState, alert_id: str, call_sid: str):
+    alert = state.alerts.peek(alert_id) if alert_id else None
+    if alert is not None:
+        return alert
+    mapped = state.amd.alert_id_for(call_sid)
+    if mapped:
+        return state.alerts.peek(mapped)
+    return None
+
+
+def _amd_voice_twiml(state: BridgeState, call_sid: str, alert) -> str | None:
+    phase = state.amd.phase(call_sid)
+    if phase == PHASE_LEFT_MESSAGE:
+        message = voicemail_speech(alert) if alert is not None else ""
+        if message:
+            return say_hangup_twiml(message)
+        return hangup_twiml()
+    if phase == PHASE_HUNG_UP:
+        return hangup_twiml()
+    if phase == PHASE_SUPPRESSED:
+        return pause_twiml()
+    return None
+
+
+async def _close_twilio_session(state: BridgeState, call_sid: str, *, complete_call_on_close: bool) -> None:
+    live = state.twilio_session(call_sid)
+    if live is None:
+        return
+    sink = live.get("sink")
+    runner = live.get("runner")
+    if sink is not None and hasattr(sink, "complete_on_close"):
+        sink.complete_on_close = complete_call_on_close
+    if runner is not None:
+        try:
+            await runner.suppress_for_voicemail()
+        except Exception:
+            logger.warning("unable to suppress voicemail session")
+        runner.request_stop("voicemail")
+
+
+async def _handle_amd(
+    state: BridgeState,
+    *,
+    call_sid: str,
+    answered_by: str,
+    alert_id: str,
+    sync_voice: bool,
+) -> str | None:
+    """Apply an AMD verdict.
+
+    When sync_voice is true, return TwiML for /twilio/voice instead of
+    updating a live call. Async callbacks return None and use the REST API.
+    """
+    settings = state.settings
+    answered = normalize_answered_by(answered_by)
+    kind = classify_answered_by(answered)
+    action = settings.outbound_voicemail_action
+    label = amd_action_label(answered, action)
+    logger.info("amd result=%s action=%s", answered or "missing", label)
+
+    sid = safe_call_sid(call_sid)
+    alert = _alert_for_amd(state, alert_id, sid or "")
+    known = alert is not None or (sid is not None and bool(state.amd.alert_id_for(sid)))
+    if not known:
+        logger.info("amd result=%s action=ignored", answered or "missing")
+        return None
+    if sid is None:
+        if not sync_voice:
+            return None
+        if kind in {"", "human"}:
+            return None
+        if kind == "fax" or action == ACTION_HANGUP or kind == "machine_start":
+            if kind == "machine_start" and action != ACTION_HANGUP:
+                return pause_twiml()
+            return hangup_twiml()
+        message = voicemail_speech(alert) if alert is not None else ""
+        return say_hangup_twiml(message) if message else hangup_twiml()
+    if alert_id:
+        state.amd.remember_outbound(sid, alert_id)
+    elif alert is not None:
+        state.amd.remember_outbound(sid, alert.id)
+
+    if kind in {"", "human"}:
+        await state.amd.claim(sid, PHASE_HUMAN, alert_id=alert_id)
+        return None
+
+    if state.amd.already_finished(sid):
+        if sync_voice:
+            return _amd_voice_twiml(state, sid, alert)
+        return None
+
+    if kind == "machine_start":
+        if action == ACTION_HANGUP:
+            claimed = await state.amd.claim(sid, PHASE_HUNG_UP, alert_id=alert_id)
+            if not claimed:
+                return hangup_twiml() if sync_voice else None
+            await _close_twilio_session(state, sid, complete_call_on_close=False)
+            if sync_voice:
+                return hangup_twiml()
+            try:
+                await complete_call(settings, state.http, sid)
+            except Exception:
+                logger.warning("amd hangup failed")
+            return None
+        claimed = await state.amd.claim(sid, PHASE_SUPPRESSED, alert_id=alert_id)
+        if not claimed:
+            return pause_twiml() if sync_voice else None
+        live = state.twilio_session(sid)
+        if live is not None:
+            runner = live.get("runner")
+            sink = live.get("sink")
+            if sink is not None and hasattr(sink, "complete_on_close"):
+                # Keep the call up until machine_end unless we pause below.
+                sink.complete_on_close = False
+            if runner is not None:
+                await runner.suppress_for_voicemail()
+        if sync_voice:
+            return pause_twiml()
+        if live is None:
+            try:
+                await update_call_twiml(settings, state.http, sid, pause_twiml())
+            except Exception:
+                logger.warning("amd pause failed")
+        return None
+
+    # machine_end_* or fax
+    if kind == "fax" or action == ACTION_HANGUP:
+        claimed = await state.amd.claim(sid, PHASE_HUNG_UP, alert_id=alert_id)
+        if not claimed:
+            return hangup_twiml() if sync_voice else None
+        await _close_twilio_session(state, sid, complete_call_on_close=False)
+        if sync_voice:
+            return hangup_twiml()
+        try:
+            await complete_call(settings, state.http, sid)
+        except Exception:
+            logger.warning("amd hangup failed")
+        return None
+
+    claimed = await state.amd.claim(sid, PHASE_LEFT_MESSAGE, alert_id=alert_id)
+    if not claimed:
+        if sync_voice:
+            return _amd_voice_twiml(state, sid, alert)
+        return None
+    message = voicemail_speech(alert) if alert is not None else ""
+    twiml = say_hangup_twiml(message) if message else hangup_twiml()
+    await _close_twilio_session(state, sid, complete_call_on_close=False)
+    if sync_voice:
+        return twiml
+    try:
+        await update_call_twiml(settings, state.http, sid, twiml)
+    except Exception:
+        logger.warning("amd voicemail update failed")
+        try:
+            await complete_call(settings, state.http, sid)
+        except Exception:
+            logger.warning("amd hangup after voicemail failure failed")
+    return None
 
 
 def _stream_claims(settings: Settings, issued: IssuedTokens, token: str) -> dict | None:

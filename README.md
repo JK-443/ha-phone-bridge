@@ -27,4 +27,4 @@ pip install -e ".[dev]"
 pytest
 ```
 
-The suite covers the permanent alarm and lock blocks, Twilio signatures and the caller allowlist, caller-name mapping and a one-time pickup greeting, outbound alert allowlisting and alert audio delivery, per-call and daily minute caps, G.711 μ-law and resampling, both realtime adapters, and the Home Assistant tool client.
+The suite covers the permanent alarm and lock blocks, Twilio signatures and the caller allowlist, caller-name mapping and a one-time pickup greeting, outbound alert allowlisting, alert audio delivery, and voicemail detection, per-call and daily minute caps, G.711 μ-law and resampling, both realtime adapters, and the Home Assistant tool client.

@@ -29,7 +29,7 @@ Do not say an action succeeded unless a tool result says it succeeded.
 Do not recite API keys, tokens, phone numbers, or alarm codes.
 """
 
-_BOOL_KEYS = {"log_calls", "log_transcripts"}
+_BOOL_KEYS = {"log_calls", "log_transcripts", "outbound_voicemail_detection"}
 _INT_KEYS = {"max_call_minutes", "daily_max_minutes", "port"}
 _LIST_KEYS = {
     "allowed_callers",
@@ -64,6 +64,8 @@ _ENV_KEYS = {
     "USAGE_TIMEZONE": "usage_timezone",
     "ALERT_SHARED_SECRET": "alert_shared_secret",
     "ALERT_ALLOWLIST": "alert_allowlist",
+    "OUTBOUND_VOICEMAIL_DETECTION": "outbound_voicemail_detection",
+    "OUTBOUND_VOICEMAIL_ACTION": "outbound_voicemail_action",
     "EXTRA_BLOCKED_SERVICES": "extra_blocked_services",
     "EXTRA_BLOCKED_ENTITIES": "extra_blocked_entities",
     "ALLOWED_SERVICE_DOMAINS": "allowed_service_domains",
@@ -109,6 +111,8 @@ class Settings(BaseModel):
     usage_timezone: str = "UTC"
     alert_shared_secret: str = Field(default="", repr=False)
     alert_allowlist: list[str] = Field(default_factory=list)
+    outbound_voicemail_detection: bool = True
+    outbound_voicemail_action: str = "leave_message"
     extra_blocked_services: list[str] = Field(default_factory=list)
     extra_blocked_entities: list[str] = Field(default_factory=list)
     allowed_service_domains: list[str] = Field(default_factory=lambda: list(DEFAULT_ALLOWED_DOMAINS))
@@ -144,6 +148,14 @@ class Settings(BaseModel):
     @classmethod
     def _positive(cls, value: int) -> int:
         return max(1, int(value))
+
+    @field_validator("outbound_voicemail_action")
+    @classmethod
+    def _voicemail_action(cls, value: str) -> str:
+        name = (value or "leave_message").strip().lower()
+        if name not in {"leave_message", "hangup"}:
+            return "leave_message"
+        return name
 
     @field_validator("log_level")
     @classmethod

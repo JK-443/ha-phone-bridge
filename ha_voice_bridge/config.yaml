@@ -1,5 +1,5 @@
 name: HA Phone Bridge
-version: "1.0.9"
+version: "1.0.10"
 slug: ha_voice_bridge
 description: Full-duplex household voice for Home Assistant, from the browser and from Twilio calls.
 arch:
@@ -39,6 +39,8 @@ options:
   usage_timezone: UTC
   alert_shared_secret: ""
   alert_allowlist: []
+  outbound_voicemail_detection: true
+  outbound_voicemail_action: leave_message
   extra_blocked_services: []
   extra_blocked_entities: []
   allowed_service_domains:
@@ -80,6 +82,8 @@ schema:
   alert_shared_secret: password
   alert_allowlist:
     - str
+  outbound_voicemail_detection: bool
+  outbound_voicemail_action: list(leave_message|hangup)
   extra_blocked_services:
     - str
   extra_blocked_entities:

@@ -93,6 +93,8 @@ Requirements, all enforced in code:
 
 The response includes `call_sid` and the last four digits of the destination. It does not echo the full number. When the phone is answered, the assistant speaks the title and message first, then answers follow-up questions with the Home Assistant tools. Outbound alerts do not play the inbound pickup greeting. An early "Hello?" does not cancel the alert before it is spoken. If the destination number is on **Caller names**, the assistant is told that person's name so it can address them naturally. Unanswered alerts expire after 10 minutes. Twilio's own `TimeLimit` is set to the remaining per-call or daily budget, whichever is smaller. Add-on logs record secret-free call lifecycle events such as alert injected and first TTS audio sent.
 
+**Outbound voicemail detection** is on by default. Alert calls ask Twilio for asynchronous answering-machine detection, so a person who answers is connected with no extra wait. Twilio posts the result to `https://voice.example.com/twilio/amd`. That callback is signature-checked against **Public base URL**, the same way as `/twilio/voice`. If a machine answers, the assistant stops talking to the greeting. **Outbound voicemail action** defaults to `leave_message`: after the beep, Twilio speaks the alert title and message once and hangs up. Set it to `hangup` to end the call without leaving a message. Fax detections hang up. Turn detection off only if you want the previous behavior of treating every pickup as a live conversation.
+
 Copy `examples/home_assistant.yaml` from this repository (the same YAML is below). Replace the placeholder entity ids and `+15551230000`. Store the shared secret in Home Assistant `secrets.yaml` under `ha_voice_bridge_alert_secret`, and put the same value in the add-on option. Do not commit the real secret.
 
 ```yaml
@@ -213,6 +215,7 @@ pytest
 ## Troubleshooting
 
 - Inbound calls return 403 before TwiML: **Public base URL** does not match the URL Twilio signed, or the auth token is wrong.
+- Outbound alerts talk to a voicemail greeting: confirm **Outbound voicemail detection** is on and that the tunnel forwards `POST /twilio/amd`. A 403 on that callback means the signed URL does not match **Public base URL**.
 - Calls ring once and die: the caller is not on **Allowed callers**, the caller id was withheld, or the daily cap is spent. Check the add-on log and `/api/status`.
 - The webhook works but the audio socket closes: the tunnel is not forwarding WebSockets, or the provider API key for the selected provider is empty.
 - `/api/alert` returns 403 from an automation: the request is not a direct private connection, a proxy header is being added, or the destination is not allowlisted. Call `http://ha_voice_bridge:8099/api/alert` from Home Assistant, not through the public hostname.
