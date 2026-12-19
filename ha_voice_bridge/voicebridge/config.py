@@ -24,19 +24,22 @@ Before calling a parameterized script, use get_service_schema to read its fields
 You cannot disarm or bypass the alarm, clear alarm codes, trigger the alarm, unlock or open locks, or perform any action a tool refuses.
 If a tool result has blocked set to true, tell the caller the action is blocked for security. Do not suggest a workaround.
 When an urgent alert is injected into the conversation, speak it immediately, then answer follow-up questions.
+When the session instructions name the caller, greet them by that name. Never guess a name.
 Do not say an action succeeded unless a tool result says it succeeded.
-Do not recite API keys, tokens, or alarm codes.
+Do not recite API keys, tokens, phone numbers, or alarm codes.
 """
 
 _BOOL_KEYS = {"log_calls", "log_transcripts"}
 _INT_KEYS = {"max_call_minutes", "daily_max_minutes", "port"}
 _LIST_KEYS = {
     "allowed_callers",
+    "caller_names",
     "alert_allowlist",
     "extra_blocked_services",
     "extra_blocked_entities",
     "allowed_service_domains",
 }
+_CALLER_NAME_KEYS = {"caller_names"}
 _ENV_KEYS = {
     "PROVIDER": "provider",
     "OPENAI_API_KEY": "openai_api_key",
@@ -55,6 +58,7 @@ _ENV_KEYS = {
     "TWILIO_AUTH_TOKEN": "twilio_auth_token",
     "TWILIO_FROM_NUMBER": "twilio_from_number",
     "ALLOWED_CALLERS": "allowed_callers",
+    "CALLER_NAMES": "caller_names",
     "MAX_CALL_MINUTES": "max_call_minutes",
     "DAILY_MAX_MINUTES": "daily_max_minutes",
     "USAGE_TIMEZONE": "usage_timezone",
@@ -99,6 +103,7 @@ class Settings(BaseModel):
     twilio_auth_token: str = Field(default="", repr=False)
     twilio_from_number: str = ""
     allowed_callers: list[str] = Field(default_factory=list)
+    caller_names: list = Field(default_factory=list)
     max_call_minutes: int = 10
     daily_max_minutes: int = 30
     usage_timezone: str = "UTC"
@@ -213,6 +218,11 @@ def _coerce(key: str, value):
         return str(value).strip().lower() in {"1", "true", "yes", "on"}
     if key in _INT_KEYS:
         return int(value)
+    if key in _CALLER_NAME_KEYS:
+        if isinstance(value, list):
+            return list(value)
+        if isinstance(value, str):
+            return [item.strip() for item in value.split(",") if item.strip()]
     if key in _LIST_KEYS:
         if isinstance(value, list):
             return [str(item) for item in value]

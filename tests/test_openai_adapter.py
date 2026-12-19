@@ -163,6 +163,11 @@ async def test_session_sends_audio_tool_results_cancel_and_alert():
     assert "kitchen leak sensor" in spoken
     assert "response.create" in spoken
 
+    await session.greet()
+    greeted = json.loads(socket.sent[-1])
+    assert greeted["type"] == "response.create"
+    assert "Greet the caller" in greeted["response"]["instructions"]
+
     await session.commit_tool_result("call_1", "get_entity_state", {"ok": True, "state": "on"})
     created = json.loads(socket.sent[-2])
     assert created["item"]["type"] == "function_call_output"

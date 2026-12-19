@@ -18,6 +18,11 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from voicebridge.audio import SurfaceCodec
+from voicebridge.callers import (
+    name_from_ha_headers,
+    resolve_phone_caller_name,
+    session_instructions,
+)
 from voicebridge.config import Settings, load_settings, resolve_ha_api
 from voicebridge.ha_client import HAClient
 from voicebridge.net import is_direct_internal
@@ -123,15 +128,8 @@ def _state(app: FastAPI) -> BridgeState:
     return app.state.bridge
 
 
-def _session_instructions(settings: Settings, direction: str) -> str:
-    base = settings.resolved_prompt()
-    if direction == "inbound":
-        note = "The caller is an allowlisted household phone. Do not recite phone numbers."
-    elif direction == "outbound":
-        note = "You placed this call to an allowlisted household phone about an urgent alert."
-    else:
-        note = "The person is using the in-home voice panel."
-    return f"{base}\n\n{note}"
+def _session_instructions(settings: Settings, direction: str, caller_name: str | None = None) -> str:
+    return session_instructions(settings.resolved_prompt(), direction, caller_name)
 
 
 def safe_base(request: Request) -> str:
@@ -176,10 +174,12 @@ async def _conduct(
     sink,
     inbound,
     reservation,
+    caller_name: str | None = None,
 ) -> str:
     settings = state.settings
+    resolved_name = caller_name if caller_name is not None else resolve_phone_caller_name(peer, settings)
     instructions = await instructions_with_entities(
-        _session_instructions(settings, direction),
+        _session_instructions(settings, direction, resolved_name),
         state.ha,
         settings,
     )
@@ -191,6 +191,7 @@ async def _conduct(
         tools=lambda name, arguments: execute_tool(name, arguments, state.ha, settings),
         budget_seconds=reservation.seconds,
         alert_text=alert_speech(alert) if alert is not None else None,
+        greet_on_start=alert is None and direction in {"inbound", "browser"},
         detail_logging=detail_logging_enabled(
             log_transcripts=settings.log_transcripts,
             log_level=settings.log_level,
@@ -488,6 +489,7 @@ def _register_routes(app: FastAPI) -> None:
             return
         sink = BrowserSink(websocket, settings.provider, settings.active_model())
         runner_holder: dict[str, SessionRunner | None] = {"runner": None}
+        caller_name = name_from_ha_headers(websocket.headers)
 
         async def inbound():
             async for chunk in _browser_frames(websocket, runner_holder):
@@ -499,7 +501,7 @@ def _register_routes(app: FastAPI) -> None:
 
         async def run():
             instructions = await instructions_with_entities(
-                _session_instructions(settings, "browser"),
+                _session_instructions(settings, "browser", caller_name),
                 state.ha,
                 settings,
             )
@@ -510,6 +512,7 @@ def _register_routes(app: FastAPI) -> None:
                 sink=sink,
                 tools=lambda name, arguments: execute_tool(name, arguments, state.ha, settings),
                 budget_seconds=reservation.seconds,
+                greet_on_start=True,
                 detail_logging=detail_logging_enabled(
                     log_transcripts=settings.log_transcripts,
                     log_level=settings.log_level,

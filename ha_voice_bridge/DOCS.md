@@ -37,7 +37,7 @@ Microphone access needs a secure context. Ingress and an HTTPS tunnel both quali
 
 **Browser voice key** is optional. Leave it empty when only logged-in Home Assistant users can open ingress. If the host port is reachable on your LAN, set a key and open `/?key=YOUR_KEY` once. The page stores it in an HttpOnly cookie. `/api/status` uses the same key. `/api/health` stays open and reports only the provider name and model.
 
-The page and phone calls share one daily minute budget.
+The page and phone calls share one daily minute budget. When Home Assistant ingress supplies `X-Remote-User-Display-Name` or `X-Remote-User-Name`, the browser session greets that signed-in user by first name as soon as the realtime session is ready.
 
 ## Twilio
 
@@ -45,8 +45,9 @@ You need a Twilio account, a voice-capable number, and a public HTTPS hostname t
 
 1. Set **Public base URL** to that origin with no path and no trailing slash, for example `https://voice.example.com`. Twilio signatures are checked against this URL, not against the internal Host header. If this does not match the URL Twilio requested, every call is rejected.
 2. Set the Twilio account SID, auth token, and **Twilio from number** (E.164). The from number is the caller ID for outbound alerts.
-3. Set **Allowed callers** to the E.164 numbers that may call the house. An empty list rejects every inbound call. Withheld, anonymous, missing, and Twilio's anonymous caller id `+266696687` are rejected with `<Reject reason="rejected"/>` before any realtime session starts.
-4. In the Twilio console, on the phone number, set **A call comes in** to **Webhook**, **HTTP POST**, `https://voice.example.com/twilio/voice`. You do not configure the media-stream URL in Twilio. The webhook returns `<Connect><Stream url="wss://voice.example.com/twilio/media">` with no query string. Twilio strips query parameters from `<Stream url>` and reports handshake error 31920 when the upgrade is rejected. The stream token travels in `<Parameter name="token">`.
+3. Set **Allowed callers** to the E.164 numbers that may call the house. This list is the security allowlist. An empty list rejects every inbound call. Withheld, anonymous, missing, and Twilio's anonymous caller id `+266696687` are rejected with `<Reject reason="rejected"/>` before any realtime session starts.
+4. Optionally set **Caller names** to greet household callers by name. Each entry is a display name plus a number, for example `Alex: +15550001111`, `+15550001111=Alex`, or `Alex <+15550001111>`. Numbers are matched after E.164 normalization, so spaces and dashes still match. **Caller names** is only a display-name lookup: a number listed there cannot call in unless it is also on **Allowed callers**. You may also put a name on an **Allowed callers** entry; the number is still what the allowlist checks. When a mapped caller connects, the assistant greets them immediately by first name, for example "Hi Alex, what can I help you with?". An allowlisted caller with no mapped name hears a warm greeting with no guessed name. Phone numbers are not recited.
+5. In the Twilio console, on the phone number, set **A call comes in** to **Webhook**, **HTTP POST**, `https://voice.example.com/twilio/voice`. You do not configure the media-stream URL in Twilio. The webhook returns `<Connect><Stream url="wss://voice.example.com/twilio/media">` with no query string. Twilio strips query parameters from `<Stream url>` and reports handshake error 31920 when the upgrade is rejected. The stream token travels in `<Parameter name="token">`.
 
 The media WebSocket accepts the upgrade, then waits briefly for Twilio's `start` event. The call continues only when `start.customParameters.token` is a stream token this process just issued and signed with the Twilio auth token. A `token` query parameter, when a client sends one, is checked the same way and must match the start-event token if both are present. A missing, copied, mismatched, or expired token is closed with `1008` before a provider session starts.
 
@@ -90,7 +91,7 @@ Requirements, all enforced in code:
 - `to` is on **Alert destinations**. If that list is empty, **Allowed callers** is used instead. Unknown numbers are not dialed.
 - Twilio and **Public base URL** are configured, and the daily minute cap is not already spent.
 
-The response includes `call_sid` and the last four digits of the destination. It does not echo the full number. When the phone is answered, the assistant speaks the title and message first, then answers follow-up questions with the Home Assistant tools. Unanswered alerts expire after 10 minutes. Twilio's own `TimeLimit` is set to the remaining per-call or daily budget, whichever is smaller.
+The response includes `call_sid` and the last four digits of the destination. It does not echo the full number. When the phone is answered, the assistant speaks the title and message first, then answers follow-up questions with the Home Assistant tools. Outbound alerts do not play the inbound "what can I help you with?" greeting. If the destination number is on **Caller names**, the assistant is told that person's name so it can address them naturally. Unanswered alerts expire after 10 minutes. Twilio's own `TimeLimit` is set to the remaining per-call or daily budget, whichever is smaller.
 
 Copy `examples/home_assistant.yaml` from this repository (the same YAML is below). Replace the placeholder entity ids and `+15551230000`. Store the shared secret in Home Assistant `secrets.yaml` under `ha_voice_bridge_alert_secret`, and put the same value in the add-on option. Do not commit the real secret.
 

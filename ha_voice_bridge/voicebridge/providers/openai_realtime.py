@@ -219,6 +219,20 @@ class OpenAIRealtimeSession(RealtimeConnection):
         )
         await self.send_json({"type": "response.create"})
 
+    async def greet(self) -> None:
+        await self.send_json(
+            {
+                "type": "response.create",
+                "response": {
+                    "instructions": (
+                        "The call just connected. Greet the caller out loud immediately, "
+                        "briefly and naturally, following the session instructions. "
+                        "Do not wait for them to speak first."
+                    )
+                },
+            }
+        )
+
     async def speak(self, text: str) -> None:
         await self.send_json(
             {

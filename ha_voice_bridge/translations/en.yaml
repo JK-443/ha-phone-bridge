@@ -42,7 +42,10 @@ configuration:
     description: E.164 number Twilio uses as caller ID for outbound alerts.
   allowed_callers:
     name: Allowed callers
-    description: E.164 numbers that may call in. Withheld and unknown callers are rejected. An empty list rejects every inbound call.
+    description: E.164 numbers that may call in. This list is the security allowlist. Withheld and unknown callers are rejected. An empty list rejects every inbound call. Optional name labels such as "Alex: +15550001111" are accepted; the number still has to be on this list to call in.
+  caller_names:
+    name: Caller names
+    description: Display names for household callers, for example "Alex: +15550001111", "+15550001111=Alex", or "Alex <+15550001111>". Used only to greet an allowlisted caller by name. A number here does not grant access; it must also be on Allowed callers.
   max_call_minutes:
     name: Max minutes per call
   daily_max_minutes:
