@@ -1,6 +1,6 @@
 {
-  "name": "HA Voice Bridge",
-  "short_name": "Voice",
+  "name": "HA Phone Bridge",
+  "short_name": "Phone Bridge",
   "description": "Talk to this Home Assistant installation.",
   "start_url": "../",
   "scope": "../",

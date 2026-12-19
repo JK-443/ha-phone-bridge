@@ -1,4 +1,4 @@
-# HA Voice Bridge
+# HA Phone Bridge
 
 Self-hosted Home Assistant OS add-on for live, full-duplex voice. A one-tap browser page and two-way Twilio calls (inbound, plus outbound urgent alerts from automations) share one Home Assistant tool layer. The realtime backend is either OpenAI Realtime or Gemini Live, selected in the add-on options.
 
@@ -6,7 +6,7 @@ This repository is the add-on source. It is not a hosted web app. API keys, phon
 
 ## Install on Home Assistant OS
 
-Copy the inner `ha_voice_bridge/` directory to `/addons/local/ha_voice_bridge`, then install **HA Voice Bridge** from the local add-on store. Setup for OpenAI, Gemini, Twilio, Cloudflare Tunnel, and alert automations is in [`ha_voice_bridge/DOCS.md`](ha_voice_bridge/DOCS.md). Example `rest_command` and automations are in [`examples/home_assistant.yaml`](examples/home_assistant.yaml).
+Copy the inner `ha_voice_bridge/` directory to `/addons/local/ha_voice_bridge`, then install **HA Phone Bridge** from the local add-on store. Setup for OpenAI, Gemini, Twilio, Cloudflare Tunnel, and alert automations is in [`ha_voice_bridge/DOCS.md`](ha_voice_bridge/DOCS.md). Example `rest_command` and automations are in [`examples/home_assistant.yaml`](examples/home_assistant.yaml).
 
 `repository.yaml` is here so the same tree can be added as an add-on repository. Its `url` is `https://github.com/JK-443/ha-phone-bridge`.
 

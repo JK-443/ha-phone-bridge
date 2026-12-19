@@ -1,4 +1,4 @@
-# Example Home Assistant configuration for HA Voice Bridge.
+# Example Home Assistant configuration for HA Phone Bridge.
 #
 # Replace the placeholder entity ids and the +15551230000 number.
 # Put the same number in the add-on's Alert destinations (or Allowed callers).

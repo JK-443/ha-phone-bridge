@@ -108,7 +108,7 @@ def create_app(
     provider_factory=None,
 ) -> FastAPI:
     settings = settings or load_settings()
-    app = FastAPI(title="HA Voice Bridge", docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="HA Phone Bridge", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.bridge = BridgeState(settings, twilio_http, ha_client, provider_factory)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     _register_routes(app)
