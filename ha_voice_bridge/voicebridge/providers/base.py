@@ -90,6 +90,9 @@ class RealtimeConnection:
     async def speak(self, text: str) -> None:
         raise NotImplementedError
 
+    async def greet(self) -> None:
+        raise NotImplementedError
+
     async def cancel(self) -> None:
         raise NotImplementedError
 

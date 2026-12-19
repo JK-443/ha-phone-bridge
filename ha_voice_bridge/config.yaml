@@ -1,5 +1,5 @@
 name: HA Phone Bridge
-version: "1.0.7"
+version: "1.0.8"
 slug: ha_voice_bridge
 description: Full-duplex household voice for Home Assistant, from the browser and from Twilio calls.
 arch:
@@ -33,6 +33,7 @@ options:
   twilio_auth_token: ""
   twilio_from_number: ""
   allowed_callers: []
+  caller_names: []
   max_call_minutes: 10
   daily_max_minutes: 30
   usage_timezone: UTC
@@ -70,6 +71,8 @@ schema:
   twilio_auth_token: password
   twilio_from_number: str?
   allowed_callers:
+    - str
+  caller_names:
     - str
   max_call_minutes: int(1,120)
   daily_max_minutes: int(1,1440)

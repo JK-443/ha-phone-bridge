@@ -67,13 +67,15 @@ def normalize_e164(value: str | None) -> str | None:
     return compact
 
 
-def caller_allowed(number: str | None, allowlist: list[str] | tuple[str, ...]) -> bool:
+def caller_allowed(number: str | None, allowlist: list | tuple) -> bool:
+    from voicebridge.callers import allowlist_numbers, parse_caller_entry
+
     canonical = normalize_e164(number)
     if canonical is None:
+        canonical, _name = parse_caller_entry(number)
+    if canonical is None:
         return False
-    allowed = {normalize_e164(item) for item in allowlist}
-    allowed.discard(None)
-    return canonical in allowed
+    return canonical in allowlist_numbers(allowlist)
 
 
 def _sign_body(secret: str, body: str) -> str:

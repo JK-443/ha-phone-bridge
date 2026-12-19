@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.8
+
+- Inbound calls and browser sessions greet the caller immediately when the realtime session is ready. Mapped household callers are greeted by first name. Unmapped callers get a warm greeting with no guessed name.
+- Add-on option `caller_names` maps phone numbers to display names. `allowed_callers` remains the inbound security allowlist. Browser and ingress sessions can greet the signed-in Home Assistant user from `X-Remote-User-Display-Name` or `X-Remote-User-Name`.
+- Outbound `/alert` calls still speak the alert first and do not play the inbound "what can I help you with?" greeting. If the destination number is mapped, the session instructions include that person's name.
+
 ## 1.0.7
 
 - Entity search keeps partial multi-word matches, ranks fuller coverage and active states first, and can filter by state such as `on`. Automations rank lower unless the query asks for them.

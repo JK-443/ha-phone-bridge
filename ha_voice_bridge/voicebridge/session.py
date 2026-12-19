@@ -94,6 +94,7 @@ class SessionRunner:
         tools,
         budget_seconds: float,
         alert_text: str | None = None,
+        greet_on_start: bool = False,
         sleeper=None,
         goodbye_grace: float = 3.0,
         detail_logging: bool = False,
@@ -104,6 +105,7 @@ class SessionRunner:
         self.tools = tools
         self.budget_seconds = max(0.0, float(budget_seconds))
         self.alert_text = alert_text
+        self.greet_on_start = bool(greet_on_start)
         self._sleep = sleeper or asyncio.sleep
         self.goodbye_grace = max(0.0, float(goodbye_grace))
         self.detail_logging = bool(detail_logging)
@@ -136,6 +138,17 @@ class SessionRunner:
                 await self.provider.speak(self.alert_text)
             except Exception:
                 logger.warning("alert injection failed")
+        elif self.greet_on_start:
+            try:
+                greet = getattr(self.provider, "greet", None)
+                if greet is not None:
+                    await greet()
+                else:
+                    await self.provider.speak(
+                        "The call just connected. Greet the caller now, following the session instructions."
+                    )
+            except Exception:
+                logger.warning("initial greeting failed")
         tasks = [
             asyncio.create_task(self._pump_in(inbound), name="voice-in"),
             asyncio.create_task(self._pump_events(), name="voice-events"),

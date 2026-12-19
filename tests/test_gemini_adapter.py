@@ -135,6 +135,11 @@ async def test_session_sends_16k_pcm_tool_responses_and_alerts():
     assert spoken["clientContent"]["turnComplete"] is True
     assert "URGENT HOUSEHOLD ALERT" in spoken["clientContent"]["turns"][0]["parts"][0]["text"]
 
+    await session.greet()
+    greeted = json.loads(socket.sent[-1])
+    assert greeted["clientContent"]["turnComplete"] is True
+    assert "Greet the caller now" in greeted["clientContent"]["turns"][0]["parts"][0]["text"]
+
     socket.push(
         {"toolCall": {"functionCalls": [{"id": "fn_2", "name": "get_summary", "args": {}}]}}
     )

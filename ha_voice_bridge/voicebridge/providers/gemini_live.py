@@ -220,6 +220,28 @@ class GeminiLiveSession(RealtimeConnection):
             }
         )
 
+    async def greet(self) -> None:
+        await self.send_json(
+            {
+                "clientContent": {
+                    "turns": [
+                        {
+                            "role": "user",
+                            "parts": [
+                                {
+                                    "text": (
+                                        "The call just connected. Greet the caller now, "
+                                        "following the session instructions."
+                                    )
+                                }
+                            ],
+                        }
+                    ],
+                    "turnComplete": True,
+                }
+            }
+        )
+
     async def speak(self, text: str) -> None:
         await self.send_json(
             {

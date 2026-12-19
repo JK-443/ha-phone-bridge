@@ -16,6 +16,7 @@ class FakeProvider:
         self.audio = []
         self.results = []
         self.spoken = []
+        self.greeted = 0
         self.cancels = 0
         self.closed = False
         self._events = asyncio.Queue()
@@ -31,6 +32,9 @@ class FakeProvider:
 
     async def speak(self, text):
         self.spoken.append(text)
+
+    async def greet(self):
+        self.greeted += 1
 
     async def cancel(self):
         self.cancels += 1
@@ -119,6 +123,8 @@ async def test_duration_cap_ends_the_session():
     assert runner.stop_reason == "duration_cap"
     assert sink.ended_reasons == ["duration_cap"]
     assert provider.closed is True
+    assert provider.greeted == 0
+    assert provider.spoken == []
 
 
 @pytest.mark.asyncio
@@ -406,3 +412,60 @@ async def test_transcript_and_tool_logging_is_opt_in(caplog):
     assert "tool name=call_service" in caplog.text
     assert "outcome=ok=true count=1" in caplog.text
     assert '"brightness":40' in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_inbound_session_greets_immediately_on_start():
+    provider = FakeProvider()
+    sink = FakeSink()
+    async def sleeper(_seconds):
+        runner.request_stop("completed")
+
+    runner = SessionRunner(
+        provider=provider,
+        codec=SurfaceCodec("openai", "twilio"),
+        sink=sink,
+        tools=None,
+        budget_seconds=30,
+        greet_on_start=True,
+        sleeper=sleeper,
+        goodbye_grace=0,
+    )
+
+    async def inbound():
+        await runner._stop.wait()
+        if False:
+            yield b""
+
+    await runner.run(inbound())
+    assert provider.greeted == 1
+    assert provider.spoken == []
+
+
+@pytest.mark.asyncio
+async def test_outbound_alert_session_speaks_alert_instead_of_inbound_greeting():
+    provider = FakeProvider()
+    sink = FakeSink()
+    async def sleeper(_seconds):
+        runner.request_stop("completed")
+
+    runner = SessionRunner(
+        provider=provider,
+        codec=SurfaceCodec("openai", "twilio"),
+        sink=sink,
+        tools=None,
+        budget_seconds=30,
+        alert_text="URGENT HOUSEHOLD ALERT. The kitchen sensor is wet.",
+        greet_on_start=True,
+        sleeper=sleeper,
+        goodbye_grace=0,
+    )
+
+    async def inbound():
+        await runner._stop.wait()
+        if False:
+            yield b""
+
+    await runner.run(inbound())
+    assert provider.greeted == 0
+    assert provider.spoken == ["URGENT HOUSEHOLD ALERT. The kitchen sensor is wet."]
