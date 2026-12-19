@@ -1,11 +1,9 @@
-ARG BUILD_FROM
+ARG BUILD_FROM=python:3.12-slim-bookworm
 FROM ${BUILD_FROM}
 
-# Home Assistant builds this once per architecture from its Alpine base image.
 COPY requirements.txt /tmp/requirements.txt
-RUN apk add --no-cache python3 py3-pip libstdc++ \
-    && pip3 install --no-cache-dir --break-system-packages -r /tmp/requirements.txt \
-    && rm -rf /root/.cache /tmp/requirements.txt
+RUN pip install --no-cache-dir -r /tmp/requirements.txt \
+    && rm -f /tmp/requirements.txt
 
 COPY voicebridge /opt/ha_voice_bridge/voicebridge
 COPY run.sh /run.sh

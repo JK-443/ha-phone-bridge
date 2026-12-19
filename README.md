@@ -12,7 +12,7 @@ Copy the inner `ha_voice_bridge/` directory to `/addons/local/ha_voice_bridge`, 
 
 ## Layout
 
-- `ha_voice_bridge/` — add-on (`config.yaml`, `Dockerfile`, `run.sh`, `voicebridge/`, `DOCS.md`)
+- `ha_voice_bridge/` — add-on (`config.yaml`, `build.yaml`, `Dockerfile`, `run.sh`, `voicebridge/`, `DOCS.md`)
 - `tests/` — pytest suite
 - `examples/home_assistant.yaml` — alert automations with placeholder numbers
 
