@@ -14,9 +14,11 @@ from voicebridge.callers import (
     greeting_name,
     name_from_ha_headers,
     parse_caller_entry,
+    pickup_greeting_instruction,
     resolve_phone_caller_name,
     session_instructions,
 )
+from voicebridge.config import DEFAULT_SYSTEM_PROMPT
 from voicebridge.config import Settings, load_settings
 from voicebridge.main import create_app
 from voicebridge.twilio_security import caller_allowed, issue_stream_token, verify_stream_token
@@ -69,18 +71,36 @@ def test_caller_name_index_prefers_caller_names_and_reads_allowed_callers():
 def test_session_instructions_include_name_without_phone_numbers():
     named = session_instructions("Be brief.", "inbound", "Alex")
     assert "The caller is Alex." in named
-    assert "Hi Alex, what can I help you with?" in named
+    assert "Always greet them by name" not in named
+    assert "greet them by that name" not in named
+    assert "Hey Alex, what can I do for you?" not in named
+    assert "no repeated greeting, no name prefix, and no conversational filler" in named
     assert "+1555" not in named
     unnamed = session_instructions("Be brief.", "inbound", None)
-    assert "without guessing a name" in unnamed
-    assert "Hi, what can I help you with?" in unnamed
+    assert "Never guess a name" in unnamed
+    assert "Hey, what can I do for you?" not in unnamed
     outbound = session_instructions("Be brief.", "outbound", "Alex")
     assert "You placed this call to Alex" in outbound
     assert "Do not open with" in outbound
+    assert "Do not call tools before speaking the alert" in outbound
     assert "Always greet them by name right away" not in outbound
     browser = session_instructions("Be brief.", "browser", "Alex")
     assert "The person is Alex" in browser
-    assert "Hi Alex, what can I help you with?" in browser
+    assert "Always greet them by name" not in browser
+    assert "Hey Alex, what can I do for you?" not in browser
+    assert "no repeated greeting" in browser
+
+
+def test_pickup_greeting_is_only_in_the_connect_trigger():
+    named = pickup_greeting_instruction("Alex")
+    assert "Hey Alex, what can I do for you?" in named
+    assert "No filler words" in named
+    unnamed = pickup_greeting_instruction(None)
+    assert "Hey, what can I do for you?" in unnamed
+    assert "Always greet them by name" not in DEFAULT_SYSTEM_PROMPT
+    assert "greet them by that name" not in DEFAULT_SYSTEM_PROMPT
+    assert "no repeated greeting, no name prefix, and no conversational filler" in DEFAULT_SYSTEM_PROMPT
+    assert "speak the alert text out loud immediately" in DEFAULT_SYSTEM_PROMPT.lower()
 
 
 def test_ha_headers_prefer_display_name_then_username():
@@ -135,10 +155,13 @@ def test_named_inbound_call_greets_by_name(settings):
     assert code == 1000
     assert captured["sessions"] == 1
     assert "The caller is Alex." in captured["instructions"]
-    assert "Hi Alex, what can I help you with?" in captured["instructions"]
+    assert "Always greet them by name" not in captured["instructions"]
+    assert "Hey Alex, what can I do for you?" not in captured["instructions"]
+    assert "no repeated greeting" in captured["instructions"]
     assert "+15551230000" not in captured["instructions"]
     assert "+15550001111" not in captured["instructions"]
     assert captured["greeted"] == 1
+    assert captured["greet_name"] == "Alex"
     assert captured["spoken"] == []
 
 
@@ -148,8 +171,8 @@ def test_unnamed_inbound_call_greets_without_a_guessed_name(application):
     token = _remember_token(application, direction="inbound")
     code = _run_stream(client, token, "CAUNNAMED")
     assert code == 1000
-    assert "without guessing a name" in captured["instructions"]
-    assert "Hi, what can I help you with?" in captured["instructions"]
+    assert "Never guess a name" in captured["instructions"]
+    assert "Hey, what can I do for you?" not in captured["instructions"]
     assert "The caller is Alex" not in captured["instructions"]
     assert captured["greeted"] == 1
     assert captured["spoken"] == []
@@ -221,9 +244,11 @@ def test_browser_session_greets_the_signed_in_home_assistant_user(application):
     assert captured["sessions"] == 1
     assert captured["surface"] == "browser"
     assert "The person is Alex" in captured["instructions"]
-    assert "Hi Alex, what can I help you with?" in captured["instructions"]
+    assert "Always greet them by name" not in captured["instructions"]
+    assert "Hey Alex, what can I do for you?" not in captured["instructions"]
     assert "alex.login" not in captured["instructions"]
     assert captured["greeted"] == 1
+    assert captured["greet_name"] == "Alex"
     assert captured["spoken"] == []
 
 
@@ -236,7 +261,8 @@ def test_browser_session_without_ha_headers_does_not_guess_a_name(application):
         socket.send_json({"type": "stop"})
         _drain(socket)
     assert captured["sessions"] == 1
-    assert "without guessing a name" in captured["instructions"]
+    assert "Never guess a name" in captured["instructions"]
+    assert "no repeated greeting" in captured["instructions"]
     assert captured["greeted"] == 1
 
 
@@ -253,8 +279,12 @@ class _IdleProvider:
     async def speak(self, text):
         self.captured["spoken"].append(text)
 
-    async def greet(self):
+    async def greet(self, caller_name=None):
         self.captured["greeted"] += 1
+        self.captured["greet_name"] = caller_name
+
+    async def announce_alert(self, text):
+        self.captured["spoken"].append(text)
 
     async def cancel(self):
         return None
@@ -277,6 +307,7 @@ def _install_idle_provider(application):
         "audio": [],
         "spoken": [],
         "greeted": 0,
+        "greet_name": None,
         "surface": None,
         "instructions": "",
     }

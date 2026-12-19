@@ -11,7 +11,9 @@ import json
 from urllib.parse import quote
 
 from voicebridge.audio import SurfaceCodec
+from voicebridge.callers import pickup_greeting_instruction
 from voicebridge.providers.base import (
+    ALERT_SPEAK_INSTRUCTIONS,
     ProviderError,
     ProviderEvent,
     RealtimeConnection,
@@ -219,16 +221,13 @@ class OpenAIRealtimeSession(RealtimeConnection):
         )
         await self.send_json({"type": "response.create"})
 
-    async def greet(self) -> None:
+    async def greet(self, caller_name: str | None = None) -> None:
         await self.send_json(
             {
                 "type": "response.create",
                 "response": {
-                    "instructions": (
-                        "The call just connected. Greet the caller out loud immediately, "
-                        "briefly and naturally, following the session instructions. "
-                        "Do not wait for them to speak first."
-                    )
+                    "instructions": pickup_greeting_instruction(caller_name),
+                    "tool_choice": "none",
                 },
             }
         )
@@ -252,6 +251,27 @@ class OpenAIRealtimeSession(RealtimeConnection):
                         "Respond out loud to the latest user message immediately. "
                         "Keep it brief and natural."
                     )
+                },
+            }
+        )
+
+    async def announce_alert(self, text: str) -> None:
+        await self.send_json(
+            {
+                "type": "conversation.item.create",
+                "item": {
+                    "type": "message",
+                    "role": "user",
+                    "content": [{"type": "input_text", "text": text}],
+                },
+            }
+        )
+        await self.send_json(
+            {
+                "type": "response.create",
+                "response": {
+                    "instructions": ALERT_SPEAK_INSTRUCTIONS,
+                    "tool_choice": "none",
                 },
             }
         )

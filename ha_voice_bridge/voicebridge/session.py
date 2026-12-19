@@ -8,6 +8,7 @@ import logging
 import re
 
 from voicebridge.audio import SurfaceCodec
+from voicebridge.callers import pickup_greeting_instruction
 from voicebridge.twilio_security import GOODBYE_TEXT
 
 logger = logging.getLogger(__name__)
@@ -95,9 +96,11 @@ class SessionRunner:
         budget_seconds: float,
         alert_text: str | None = None,
         greet_on_start: bool = False,
+        caller_name: str | None = None,
         sleeper=None,
         goodbye_grace: float = 3.0,
         detail_logging: bool = False,
+        alert_audio_timeout: float = 8.0,
     ):
         self.provider = provider
         self.codec = codec
@@ -106,9 +109,11 @@ class SessionRunner:
         self.budget_seconds = max(0.0, float(budget_seconds))
         self.alert_text = alert_text
         self.greet_on_start = bool(greet_on_start)
+        self.caller_name = caller_name
         self._sleep = sleeper or asyncio.sleep
         self.goodbye_grace = max(0.0, float(goodbye_grace))
         self.detail_logging = bool(detail_logging)
+        self.alert_audio_timeout = max(0.0, float(alert_audio_timeout))
         self.stop_reason = "completed"
         self.response_active = False
         self.muted = False
@@ -117,6 +122,11 @@ class SessionRunner:
         self._cancelled_tools: set[str] = set()
         self._tool_lock = asyncio.Lock()
         self._tool_tasks: set[asyncio.Task] = set()
+        self._protect_alert = bool(alert_text)
+        self._hold_inbound = bool(alert_text)
+        self._alert_audio_sent = False
+        self._alert_reinjected = False
+        self._first_audio_logged = False
 
     def request_stop(self, reason: str) -> None:
         if self.stop_reason == "completed":
@@ -133,28 +143,25 @@ class SessionRunner:
             await self._safe_ended()
             return
         await self._safe_started()
-        if self.alert_text:
-            try:
-                await self.provider.speak(self.alert_text)
-            except Exception:
-                logger.warning("alert injection failed")
-        elif self.greet_on_start:
-            try:
-                greet = getattr(self.provider, "greet", None)
-                if greet is not None:
-                    await greet()
-                else:
-                    await self.provider.speak(
-                        "The call just connected. Greet the caller now, following the session instructions."
-                    )
-            except Exception:
-                logger.warning("initial greeting failed")
         tasks = [
             asyncio.create_task(self._pump_in(inbound), name="voice-in"),
             asyncio.create_task(self._pump_events(), name="voice-events"),
             asyncio.create_task(self._watchdog(), name="voice-cap"),
         ]
+        if self.alert_text:
+            tasks.append(asyncio.create_task(self._watch_alert_audio(), name="voice-alert"))
         try:
+            if self.alert_text:
+                try:
+                    await self._inject_alert()
+                except Exception:
+                    logger.warning("alert injection failed")
+                    self._release_alert_hold()
+            elif self.greet_on_start:
+                try:
+                    await self._inject_greeting()
+                except Exception:
+                    logger.warning("initial greeting failed")
             await self._stop.wait()
         finally:
             for task in tasks:
@@ -195,6 +202,11 @@ class SessionRunner:
             outbound = self.codec.outbound(event.audio)
             if outbound:
                 await self.sink.audio(outbound)
+                if not self._first_audio_logged:
+                    logger.info("call lifecycle first tts audio sent")
+                    self._first_audio_logged = True
+                if self._protect_alert:
+                    self._alert_audio_sent = True
             return
         if event.kind == "transcript" and event.text:
             await self.sink.transcript(event.role or "assistant", event.text, bool(event.final))
@@ -207,9 +219,21 @@ class SessionRunner:
             return
         if event.kind == "response_done":
             self.response_active = False
+            logger.info("call lifecycle response done")
             await self._resume_output()
+            if self._protect_alert and self._alert_audio_sent:
+                self._release_alert_hold()
             return
         if event.kind == "tool_call" and event.tool_call is not None:
+            if self._protect_alert and not self._alert_audio_sent:
+                logger.info("call lifecycle ignored tool call until alert spoken")
+                task = asyncio.create_task(
+                    self._refuse_early_alert_tool(event.tool_call),
+                    name="voice-alert-tool",
+                )
+                self._tool_tasks.add(task)
+                task.add_done_callback(self._tool_tasks.discard)
+                return
             task = asyncio.create_task(self._run_tool(event.tool_call), name="voice-tool")
             self._tool_tasks.add(task)
             task.add_done_callback(self._tool_tasks.discard)
@@ -222,7 +246,11 @@ class SessionRunner:
             self.request_stop("provider_error")
 
     async def _barge_in(self) -> None:
+        if self._protect_alert:
+            logger.info("call lifecycle barge-in ignored until alert spoken")
+            return
         was_playing = self.response_active
+        logger.info("call lifecycle barge-in triggered")
         if was_playing:
             self._drop_audio = True
             self.response_active = False
@@ -282,7 +310,7 @@ class SessionRunner:
             async for chunk in inbound:
                 if self._stop.is_set():
                     return
-                if self.muted or not chunk:
+                if self.muted or not chunk or self._hold_inbound:
                     continue
                 payload = self.codec.inbound(chunk)
                 if payload:
@@ -308,6 +336,69 @@ class SessionRunner:
         except Exception:
             logger.warning("provider event pump failed")
             self.request_stop("provider_error")
+
+    async def _inject_alert(self) -> None:
+        logger.info("call lifecycle outbound alert injected")
+        announce = getattr(self.provider, "announce_alert", None)
+        if callable(announce):
+            await announce(self.alert_text)
+        else:
+            await self.provider.speak(self.alert_text)
+
+    async def _inject_greeting(self) -> None:
+        greet = getattr(self.provider, "greet", None)
+        if greet is not None:
+            try:
+                await greet(self.caller_name)
+            except TypeError:
+                await greet()
+            return
+        await self.provider.speak(pickup_greeting_instruction(self.caller_name))
+
+    def _release_alert_hold(self) -> None:
+        self._protect_alert = False
+        self._hold_inbound = False
+
+    async def _reinject_alert_if_needed(self) -> None:
+        if not self._protect_alert or self._alert_audio_sent or self._alert_reinjected:
+            if self._protect_alert and not self._alert_audio_sent and self._alert_reinjected:
+                self._release_alert_hold()
+            return
+        self._alert_reinjected = True
+        logger.info("call lifecycle alert audio missing, reinjecting")
+        try:
+            await self._inject_alert()
+        except Exception:
+            logger.warning("alert reinjection failed")
+            self._release_alert_hold()
+
+    async def _refuse_early_alert_tool(self, tool_call) -> None:
+        try:
+            await self.provider.commit_tool_result(
+                tool_call.call_id,
+                tool_call.name,
+                {
+                    "ok": False,
+                    "error": "Speak the alert out loud first. Do not call tools yet.",
+                },
+            )
+        except Exception:
+            logger.warning("tool result delivery failed")
+
+    async def _watch_alert_audio(self) -> None:
+        try:
+            await asyncio.sleep(self.alert_audio_timeout)
+            if self._stop.is_set() or not self._protect_alert or self._alert_audio_sent:
+                return
+            await self._reinject_alert_if_needed()
+            await asyncio.sleep(self.alert_audio_timeout)
+            if self._stop.is_set() or self._alert_audio_sent:
+                return
+            if self._protect_alert:
+                logger.info("call lifecycle alert audio still missing, releasing inbound")
+                self._release_alert_hold()
+        except asyncio.CancelledError:
+            raise
 
     async def _watchdog(self) -> None:
         try:

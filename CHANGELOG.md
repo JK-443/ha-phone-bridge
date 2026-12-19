@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.9
+
+- Outbound `/api/alert` calls speak the alert out loud as soon as the realtime session is ready. The alert turn tells the model to say the alert text first and not call tools. Early pickup "Hello?", noise, or a tool call cannot cancel the alert before it is spoken. Add-on logs record secret-free call lifecycle events: alert injected, first TTS audio sent, response done, and barge-in.
+- Inbound and browser sessions greet once at connect with a short line such as "Hey Alex, what can I do for you?". Standing session instructions no longer tell the model to greet on every turn. After that pickup greeting, replies go straight to the request with no repeated greeting, name prefix, or filler.
+- Action searches rank controllable entities such as `script.*` ahead of read-only entities such as `button.*`, and mark read-only results. `search_entities` treats `room` and `area` as synonyms, so a room question can match `*_area` sensors.
+
 ## 1.0.8
 
 - Inbound calls and browser sessions greet the caller immediately when the realtime session is ready. Mapped household callers are greeted by first name. Unmapped callers get a warm greeting with no guessed name.

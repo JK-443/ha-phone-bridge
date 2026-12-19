@@ -16,7 +16,11 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 from voicebridge.config import Settings
-from voicebridge.guardrails import evaluate_service_call, hidden_from_voice_listing
+from voicebridge.guardrails import (
+    DEFAULT_ALLOWED_DOMAINS,
+    evaluate_service_call,
+    hidden_from_voice_listing,
+)
 from voicebridge.ha_client import AREA_TEMPLATE, HAError, parse_area_rows
 
 # Short enough that a call reuses one Home Assistant read, and a later
@@ -62,6 +66,23 @@ _DEVICE_DOMAINS = frozenset({"light", "switch", "climate", "media_player", "sele
 _HELPER_DOMAINS = frozenset({"input_boolean", "input_select", "script", "scene"})
 _SELECT_DOMAINS = frozenset({"select", "input_select"})
 _LED_QUERY_TOKENS = frozenset({"led", "leds", "indicator", "indicators", "status", "ring", "esp32"})
+_ROOM_AREA_TOKENS = frozenset({"room", "rooms", "area", "areas"})
+_ACTION_QUERY_TOKENS = frozenset(
+    {
+        "activate",
+        "begin",
+        "close",
+        "launch",
+        "open",
+        "press",
+        "run",
+        "start",
+        "stop",
+        "toggle",
+        "trigger",
+        "turn",
+    }
+)
 _STATUS_LED_ID = re.compile(
     r"(status[_-]?led|esp32[_-]?led|led[_-]?ring|voice[_-]?led|indicator[_-]?led|"
     r"[_-]led[_-]status|status[_-]?indicator|sechub[_-]?status)",
@@ -90,6 +111,10 @@ TOOL_SPECS: list[dict[str, Any]] = [
             "Plurals and punctuation are ignored, so 'living room light' can match "
             "light.living_room_main_lights. Multi-word queries rank entities that match more of the words first, "
             "and still return partial matches. Active states rank ahead of off or unavailable. "
+            "The words room and area are synonyms, so a person's room can match a *_area sensor. "
+            "When the query is an action such as start or run, controllable entities such as script.* "
+            "rank ahead of read-only entities such as button.*. Each result includes controllable, "
+            "and read-only entities are marked read_only so a matching callable script can be used instead. "
             "Pass state='on' to list active lights or devices. Status and indicator LEDs are omitted from light listings. "
             "Select and input_select results include options. Returns entities hidden from Assist as well as visible ones. "
             "Use this for cameras, batteries, sensors, people, and alarm panels, or when the device "
@@ -247,6 +272,33 @@ def _covers(token: str, stems: set[str]) -> bool:
     return token in stems or _stem(token) in stems
 
 
+def _token_variants(token: str) -> set[str]:
+    folded = str(token or "").casefold()
+    variants = {folded, _stem(folded)}
+    if folded in _ROOM_AREA_TOKENS or _stem(folded) in {"room", "area"}:
+        variants.update(_ROOM_AREA_TOKENS)
+        variants.update({"room", "area"})
+    return variants
+
+
+def _covers_query_token(token: str, stems: set[str]) -> bool:
+    return any(_covers(variant, stems) for variant in _token_variants(token))
+
+
+def _query_wants_action(query: str) -> bool:
+    return bool(set(_tokenize(query)) & _ACTION_QUERY_TOKENS)
+
+
+def _allowed_domain_set(allowed_domains: list[str] | tuple[str, ...] | None) -> set[str]:
+    source = allowed_domains if allowed_domains is not None else DEFAULT_ALLOWED_DOMAINS
+    return {str(item).strip().casefold() for item in source if str(item).strip()}
+
+
+def entity_is_controllable(entity_id: str, allowed_domains: list[str] | tuple[str, ...] | None = None) -> bool:
+    domain = entity_id.split(".", 1)[0].casefold() if "." in entity_id else ""
+    return bool(domain) and domain in _allowed_domain_set(allowed_domains)
+
+
 def _query_tokens(query: str) -> list[str]:
     return [token for token in _tokenize(query) if token not in _STOPWORDS]
 
@@ -346,6 +398,7 @@ def search_states(
     area: str = "",
     state: str = "",
     limit: int | None = None,
+    allowed_domains: list[str] | tuple[str, ...] | None = None,
 ) -> list[dict]:
     """Match query words across entity id, friendly name, area, and current state.
 
@@ -365,6 +418,8 @@ def search_states(
             state_filter = "on"
     wants_leds = _query_wants_leds(query)
     wants_automations = _query_wants_automations(query, domain_name)
+    action_query = _query_wants_action(query)
+    allowed = _allowed_domain_set(allowed_domains)
     hide_combined = combined_light_ids_to_hide(states, area_map)
     light_listing = _looks_like_light_listing(query, domain_name) or bool(state_filter)
     default_cap = 40 if state_filter else 15
@@ -410,10 +465,10 @@ def search_states(
         score = 0
         matched_tokens = 0
         for token in query_tokens:
-            in_name = _covers(token, name_stems)
-            in_id = _covers(token, id_stems)
-            in_area = _covers(token, area_stems)
-            in_state = _covers(token, state_stems)
+            in_name = _covers_query_token(token, name_stems)
+            in_id = _covers_query_token(token, id_stems)
+            in_area = _covers_query_token(token, area_stems)
+            in_state = _covers_query_token(token, state_stems)
             if not (in_name or in_id or in_area or in_state):
                 continue
             matched_tokens += 1
@@ -432,16 +487,23 @@ def search_states(
             score = 1
         unavailable = value.casefold() in _UNAVAILABLE_STATES
         automation_penalty = 1 if entity_domain == "automation" and not wants_automations else 0
+        controllable = entity_domain in allowed
+        action_penalty = 0 if (not action_query or controllable) else 1
+        compact = compact_state(item, area_name or None)
+        compact["controllable"] = controllable
+        if not controllable:
+            compact["read_only"] = True
         ranked.append(
             (
                 1 if unavailable else 0,
                 0 if coverage >= 0.999 else 1,
+                action_penalty,
                 -coverage,
                 -score,
                 automation_penalty,
                 _activity_rank(value),
                 entity_id,
-                compact_state(item, area_name or None),
+                compact,
             )
         )
     ranked.sort()
@@ -796,6 +858,7 @@ async def execute_tool(name: str, arguments: dict | None, ha, settings: Settings
                 area=str(args.get("area") or ""),
                 state=str(args.get("state") or ""),
                 limit=args.get("limit"),
+                allowed_domains=list(settings.allowed_service_domains),
             )
             if any(str(item.get("entity_id") or "").startswith("script.") for item in entities):
                 try:

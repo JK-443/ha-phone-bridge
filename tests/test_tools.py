@@ -623,3 +623,62 @@ async def test_script_schema_discovery_and_parameterized_call():
     )
     assert blocked["blocked"] is True
     assert ha.service_calls[-1][1] == "announce_to_person"
+
+
+def test_action_search_ranks_script_ahead_of_read_only_button():
+    states = [
+        {
+            "entity_id": "button.outback_start",
+            "state": "2026-12-01T08:00:00+00:00",
+            "attributes": {"friendly_name": "Outback Start"},
+        },
+        {
+            "entity_id": "script.start_outback",
+            "state": "off",
+            "attributes": {"friendly_name": "Start Outback"},
+        },
+        {
+            "entity_id": "sensor.outback_status",
+            "state": "Off",
+            "attributes": {"friendly_name": "Outback Status"},
+        },
+    ]
+    found = search_states(states, {}, query="start outback")
+    ids = [item["entity_id"] for item in found]
+    assert "script.start_outback" in ids
+    assert "button.outback_start" in ids
+    assert ids.index("script.start_outback") < ids.index("button.outback_start")
+    script = next(item for item in found if item["entity_id"] == "script.start_outback")
+    button = next(item for item in found if item["entity_id"] == "button.outback_start")
+    assert script["controllable"] is True
+    assert "read_only" not in script
+    assert button["controllable"] is False
+    assert button["read_only"] is True
+
+
+def test_room_query_matches_area_sensor():
+    states = [
+        {
+            "entity_id": "sensor.alex_iphone_area",
+            "state": "Living Room",
+            "attributes": {"friendly_name": "Alex iPhone Area"},
+        },
+        {
+            "entity_id": "input_text.alex_room_smoothed",
+            "state": "Living Room",
+            "attributes": {"friendly_name": "Alex Room Smoothed"},
+        },
+        {
+            "entity_id": "sensor.alex_battery",
+            "state": "80",
+            "attributes": {"friendly_name": "Alex Battery"},
+        },
+    ]
+    found = search_states(states, {}, query="alex room")
+    ids = [item["entity_id"] for item in found]
+    assert "sensor.alex_iphone_area" in ids
+    assert "input_text.alex_room_smoothed" in ids
+    area_only = search_states(states, {}, query="alex area")
+    area_ids = [item["entity_id"] for item in area_only]
+    assert "sensor.alex_iphone_area" in area_ids
+    assert "input_text.alex_room_smoothed" in area_ids

@@ -158,15 +158,26 @@ async def test_session_sends_audio_tool_results_cancel_and_alert():
     await session.cancel()
     assert json.loads(socket.sent[-1])["type"] == "response.cancel"
 
-    await session.speak("URGENT HOUSEHOLD ALERT. The kitchen leak sensor is wet.")
+    await session.speak("Please say goodbye.")
     spoken = "\n".join(socket.sent[-2:])
-    assert "kitchen leak sensor" in spoken
+    assert "Please say goodbye." in spoken
     assert "response.create" in spoken
 
-    await session.greet()
+    await session.announce_alert("URGENT HOUSEHOLD ALERT. The kitchen leak sensor is wet.")
+    alert_item = json.loads(socket.sent[-2])
+    alert_response = json.loads(socket.sent[-1])
+    assert "kitchen leak sensor" in alert_item["item"]["content"][0]["text"]
+    assert alert_response["type"] == "response.create"
+    assert alert_response["response"]["tool_choice"] == "none"
+    assert "Do not call any tools" in alert_response["response"]["instructions"]
+    assert "Speak the alert text out loud immediately" in alert_response["response"]["instructions"]
+
+    await session.greet("Alex")
     greeted = json.loads(socket.sent[-1])
     assert greeted["type"] == "response.create"
-    assert "Greet the caller" in greeted["response"]["instructions"]
+    assert greeted["response"]["tool_choice"] == "none"
+    assert "Hey Alex, what can I do for you?" in greeted["response"]["instructions"]
+    assert "Always greet" not in greeted["response"]["instructions"]
 
     await session.commit_tool_result("call_1", "get_entity_state", {"ok": True, "state": "on"})
     created = json.loads(socket.sent[-2])

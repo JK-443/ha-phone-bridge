@@ -185,7 +185,7 @@ def test_issued_media_token_can_open_a_stream_without_a_real_provider(applicatio
         async def speak(self, _text):
             return None
 
-        async def greet(self):
+        async def greet(self, caller_name=None):
             return None
 
         async def cancel(self):
@@ -312,7 +312,8 @@ def test_inbound_stream_uses_start_parameter_and_rejects_replay(application, set
     assert captured["sessions"] == 1
     assert captured["surface"] == "twilio"
     assert "The caller is an allowlisted household phone." in captured["instructions"]
-    assert "Hi, what can I help you with?" in captured["instructions"]
+    assert "Always greet them by name" not in captured["instructions"]
+    assert "no repeated greeting" in captured["instructions"]
     assert "+15551230000" not in captured["instructions"]
     assert captured["greeted"] == 1
     assert captured["spoken"] == []
@@ -370,7 +371,7 @@ def test_outbound_alert_stream_uses_start_parameter(application, settings):
     assert captured["sessions"] == 1
     assert "urgent alert" in captured["instructions"]
     assert "Always greet them" not in captured["instructions"]
-    assert "Speak the alert immediately" in captured["instructions"]
+    assert "Speak the alert text out loud immediately" in captured["instructions"]
     assert captured["greeted"] == 0
     assert captured["spoken"]
     assert "The kitchen sensor is wet." in captured["spoken"][0]
@@ -487,8 +488,12 @@ class _IdleProvider:
     async def speak(self, text):
         self.captured["spoken"].append(text)
 
-    async def greet(self):
+    async def greet(self, caller_name=None):
         self.captured["greeted"] += 1
+        self.captured["greet_name"] = caller_name
+
+    async def announce_alert(self, text):
+        self.captured["spoken"].append(text)
 
     async def cancel(self):
         return None

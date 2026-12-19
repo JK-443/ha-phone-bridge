@@ -17,6 +17,7 @@ class FakeProvider:
         self.results = []
         self.spoken = []
         self.greeted = 0
+        self.greet_name = None
         self.cancels = 0
         self.closed = False
         self._events = asyncio.Queue()
@@ -33,8 +34,12 @@ class FakeProvider:
     async def speak(self, text):
         self.spoken.append(text)
 
-    async def greet(self):
+    async def greet(self, caller_name=None):
         self.greeted += 1
+        self.greet_name = caller_name
+
+    async def announce_alert(self, text):
+        self.spoken.append(text)
 
     async def cancel(self):
         self.cancels += 1
@@ -428,6 +433,7 @@ async def test_inbound_session_greets_immediately_on_start():
         tools=None,
         budget_seconds=30,
         greet_on_start=True,
+        caller_name="Alex",
         sleeper=sleeper,
         goodbye_grace=0,
     )
@@ -439,6 +445,7 @@ async def test_inbound_session_greets_immediately_on_start():
 
     await runner.run(inbound())
     assert provider.greeted == 1
+    assert provider.greet_name == "Alex"
     assert provider.spoken == []
 
 
@@ -469,3 +476,91 @@ async def test_outbound_alert_session_speaks_alert_instead_of_inbound_greeting()
     await runner.run(inbound())
     assert provider.greeted == 0
     assert provider.spoken == ["URGENT HOUSEHOLD ALERT. The kitchen sensor is wet."]
+
+
+@pytest.mark.asyncio
+async def test_outbound_alert_survives_early_hello_and_logs_lifecycle(caplog):
+    import logging
+
+    provider = FakeProvider()
+    sink = FakeSink()
+    alert = "URGENT HOUSEHOLD ALERT. The kitchen sensor is wet."
+
+    async def sleeper(_seconds):
+        await asyncio.sleep(0.4)
+        runner.request_stop("completed")
+
+    runner = SessionRunner(
+        provider=provider,
+        codec=SurfaceCodec("openai", "twilio"),
+        sink=sink,
+        tools=None,
+        budget_seconds=30,
+        alert_text=alert,
+        greet_on_start=True,
+        sleeper=sleeper,
+        goodbye_grace=0,
+        alert_audio_timeout=30,
+    )
+
+    async def inbound():
+        yield b"\xff" * 160
+        await runner._stop.wait()
+
+    async def drive():
+        await asyncio.sleep(0.02)
+        await provider._events.put(ProviderEvent(kind="speech_started"))
+        await provider._events.put(
+            ProviderEvent(
+                kind="tool_call",
+                tool_call=ToolCall("call_alert", "get_entity_state", {"entity_id": "sensor.kitchen"}),
+            )
+        )
+        await asyncio.sleep(0.02)
+        await provider._events.put(ProviderEvent(kind="response_started"))
+        await provider._events.put(ProviderEvent(kind="audio", audio=b"\x01\x02"))
+        await provider._events.put(ProviderEvent(kind="response_done"))
+
+    with caplog.at_level(logging.INFO, logger="voicebridge.session"):
+        driver = asyncio.create_task(drive())
+        await runner.run(inbound())
+        await driver
+
+    assert provider.greeted == 0
+    assert provider.spoken == [alert]
+    assert provider.cancels == 0
+    assert sink.audio_out == [b"\x01\x02"]
+    assert provider.audio == []
+    assert provider.results
+    assert provider.results[0][0] == "call_alert"
+    assert provider.results[0][2]["ok"] is False
+    assert "call lifecycle outbound alert injected" in caplog.text
+    assert "call lifecycle first tts audio sent" in caplog.text
+    assert "call lifecycle response done" in caplog.text
+    assert "call lifecycle barge-in ignored until alert spoken" in caplog.text
+    assert "call lifecycle ignored tool call until alert spoken" in caplog.text
+    assert alert not in caplog.text
+    assert "kitchen sensor is wet" not in caplog.text
+    assert "+1555" not in caplog.text
+    assert "sk-" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_barge_in_works_after_outbound_alert_audio_finishes():
+    provider = FakeProvider()
+    sink = FakeSink()
+    runner = SessionRunner(
+        provider=provider,
+        codec=SurfaceCodec("openai", "twilio"),
+        sink=sink,
+        tools=None,
+        budget_seconds=30,
+        alert_text="URGENT HOUSEHOLD ALERT. The kitchen sensor is wet.",
+        goodbye_grace=0,
+    )
+    await runner.handle_event(ProviderEvent(kind="audio", audio=b"\x01\x02"))
+    await runner.handle_event(ProviderEvent(kind="response_done"))
+    runner.response_active = True
+    await runner.handle_event(ProviderEvent(kind="speech_started"))
+    assert sink.clears == 1
+    assert provider.cancels == 1

@@ -192,6 +192,7 @@ async def _conduct(
         budget_seconds=reservation.seconds,
         alert_text=alert_speech(alert) if alert is not None else None,
         greet_on_start=alert is None and direction in {"inbound", "browser"},
+        caller_name=resolved_name,
         detail_logging=detail_logging_enabled(
             log_transcripts=settings.log_transcripts,
             log_level=settings.log_level,
@@ -513,6 +514,7 @@ def _register_routes(app: FastAPI) -> None:
                 tools=lambda name, arguments: execute_tool(name, arguments, state.ha, settings),
                 budget_seconds=reservation.seconds,
                 greet_on_start=True,
+                caller_name=caller_name,
                 detail_logging=detail_logging_enabled(
                     log_transcripts=settings.log_transcripts,
                     log_level=settings.log_level,
